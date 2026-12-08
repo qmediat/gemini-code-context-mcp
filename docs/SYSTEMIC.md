@@ -39,7 +39,7 @@ touched functions. `eslint-suppressions.json` is marked `linguist-generated` (a 
 last): the ratchet holds it after adoption, and the adoption PR names its counts. Biome ignores `lint/**`: the
 copies are not reformatted on save.
 
-**Enforcement.** `npm run lint` in CI (Node 22 and 24) and in the release's verification job, whose ratchet compares
+**Enforcement.** `npm run lint` in CI (a pull request on Node 24; Node 22 and 24 weekly, `full.yml`) and in the release's verification job, whose ratchet compares
 the tag's tree with itself (`BASELINE_RATCHET_BASE: HEAD`): the tree was checked on its pull request, and a later
 `main` that lowered a baseline must not fail a re-release of an older tag.
 
