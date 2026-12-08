@@ -387,14 +387,14 @@ auth source:     env-var (gold...-key)
 default model:   latest-pro-thinking
 budget:          $5.00/day (today: $0.0000)
 available models (68):
-  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)
-  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)
-  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)
-  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)
-  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)
-  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)
-  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)
-  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)
+  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)
+  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)
+  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)
+  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)
+  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)
+  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)
+  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)
+  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)
 
 workspace cache: (none yet — ask or code will create it)
 
@@ -846,7 +846,7 @@ usage:
     "explicitRebuildCount": 0,
     "inlineCallCount": 0
   },
-  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.0000)\navailable models (68):\n  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)\n  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)\n  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)\n  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         0\n  cached tokens: 0\n  input tokens:  0\n  total cost:    $0.0000\n  last 24h:      $0.0000"
+  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.0000)\navailable models (68):\n  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)\n  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)\n  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)\n  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         0\n  cached tokens: 0\n  input tokens:  0\n  total cost:    $0.0000\n  last 24h:      $0.0000"
 }
 
 ## 2. ask {"prompt":"Answer in at most three sentences. What does hashFile in src/indexer/hasher.ts cache, and what makes it hash again?"}
@@ -1724,21 +1724,21 @@ auth source:     env-var (gold...-key)
 default model:   latest-pro-thinking
 budget:          $5.00/day (today: $0.1399)
 available models (68):
-  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)
-  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)
-  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)
-  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)
-  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)
-  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)
-  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)
-  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)
+  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)
+  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)
+  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)
+  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)
+  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)
+  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)
+  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)
+  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)
 
 workspace cache: (none yet — ask or code will create it)
 
 usage:
   calls:         6
-  cached tokens: 53 330
-  input tokens:  9868
+  cached tokens: 53,330
+  input tokens:  9,868
   total cost:    $0.1399
   last 24h:      $0.1399
 
@@ -2189,7 +2189,7 @@ caching (24h):
     "explicitRebuildCount": 0,
     "inlineCallCount": 0
   },
-  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.1399)\navailable models (68):\n  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)\n  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)\n  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)\n  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         6\n  cached tokens: 53 330\n  input tokens:  9868\n  total cost:    $0.1399\n  last 24h:      $0.1399\n\ncaching (24h):\n  mode:          mixed\n  calls:         4\n  implicit hits: 2/2 calls\n  implicit hit-rate (input tokens): 85.7%"
+  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.1399)\navailable models (68):\n  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)\n  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)\n  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)\n  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         6\n  cached tokens: 53,330\n  input tokens:  9,868\n  total cost:    $0.1399\n  last 24h:      $0.1399\n\ncaching (24h):\n  mode:          mixed\n  calls:         4\n  implicit hits: 2/2 calls\n  implicit hit-rate (input tokens): 85.7%"
 }
 
 ## 9. clear {}
@@ -2207,21 +2207,21 @@ auth source:     env-var (gold...-key)
 default model:   latest-pro-thinking
 budget:          $5.00/day (today: $0.1399)
 available models (68):
-  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)
-  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)
-  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)
-  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)
-  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)
-  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)
-  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)
-  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)
+  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)
+  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)
+  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)
+  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)
+  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)
+  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)
+  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)
+  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)
 
 workspace cache: (none yet — ask or code will create it)
 
 usage:
   calls:         6
-  cached tokens: 53 330
-  input tokens:  9868
+  cached tokens: 53,330
+  input tokens:  9,868
   total cost:    $0.1399
   last 24h:      $0.1399
 
@@ -2672,5 +2672,5 @@ caching (24h):
     "explicitRebuildCount": 0,
     "inlineCallCount": 0
   },
-  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.1399)\navailable models (68):\n  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)\n  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)\n  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)\n  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         6\n  cached tokens: 53 330\n  input tokens:  9868\n  total cost:    $0.1399\n  last 24h:      $0.1399\n\ncaching (24h):\n  mode:          mixed\n  calls:         4\n  implicit hits: 2/2 calls\n  implicit hit-rate (input tokens): 85.7%"
+  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.1399)\navailable models (68):\n  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)\n  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)\n  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)\n  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         6\n  cached tokens: 53,330\n  input tokens:  9,868\n  total cost:    $0.1399\n  last 24h:      $0.1399\n\ncaching (24h):\n  mode:          mixed\n  calls:         4\n  implicit hits: 2/2 calls\n  implicit hit-rate (input tokens): 85.7%"
 }

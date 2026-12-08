@@ -70,6 +70,21 @@ function pathOnly(absolute: string): string {
   return `${u.pathname}${u.search}`;
 }
 
+const STAND_IN_ORIGIN = 'http://stand-in.invalid';
+
+/** The real API's URL for a request's path: its host is the API's, whatever the path says; a path that names another
+ * host (`//host/…`) is refused, since the request carries the caller's key. */
+function upstreamUrl(requestPath: string | undefined): URL {
+  const asked = new URL(requestPath ?? '/', STAND_IN_ORIGIN);
+  if (asked.origin !== STAND_IN_ORIGIN) {
+    throw new Error(`the recorder forwards only paths of ${UPSTREAM}: ${requestPath}`);
+  }
+  const target = new URL(UPSTREAM);
+  target.pathname = asked.pathname;
+  target.search = asked.search;
+  return target;
+}
+
 /** Forwards one request to the real API and returns its answer as it will be stored. */
 async function forward(req: IncomingMessage, body: Buffer, key: string): Promise<RecordedExchange> {
   const headers: Record<string, string> = {};
@@ -80,7 +95,7 @@ async function forward(req: IncomingMessage, body: Buffer, key: string): Promise
   }
   const init: RequestInit = { method: req.method ?? 'GET', headers };
   if (body.length > 0) init.body = body;
-  const res = await fetch(`${UPSTREAM}${req.url ?? '/'}`, init);
+  const res = await fetch(upstreamUrl(req.url), init);
   const kept: Record<string, string> = {};
   for (const name of KEPT_HEADERS) {
     const value = res.headers.get(name);

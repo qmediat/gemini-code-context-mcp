@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type GeminiStandIn, fingerprint, startGeminiStandIn } from './gemini-replay.js';
 
 const linked = vi.hoisted(() => ({ client: undefined as Transport | undefined }));
@@ -225,7 +225,26 @@ async function runSession(gemini: GeminiStandIn, workspace: string): Promise<str
   return out.join('\n');
 }
 
+/** `toLocaleString()` with no locale formats by the host's (`1,048,576`, `1 048 576`, `1.048.576`; `9868` ungrouped in
+ * Polish): the session runs as on an en-US host, the CI's, so every host approves the same file. */
+const hostToLocaleString = Number.prototype.toLocaleString;
+
+function formatNumbersAsEnUs(): void {
+  Number.prototype.toLocaleString = function asEnUs(
+    this: number,
+    locales?: Intl.LocalesArgument,
+    options?: Intl.NumberFormatOptions,
+  ): string {
+    return hostToLocaleString.call(this, locales ?? 'en-US', options);
+  };
+}
+
 describe('golden: one server session on recorded Gemini traffic', () => {
+  beforeAll(formatNumbersAsEnUs);
+  afterAll(() => {
+    Number.prototype.toLocaleString = hostToLocaleString;
+  });
+
   it(
     'answers the session as approved',
     async () => {
