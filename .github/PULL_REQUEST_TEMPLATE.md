@@ -14,11 +14,10 @@
 
 <!-- How was this verified? Include commands run, outputs, screenshots if relevant. -->
 
-- [ ] Unit tests added/updated
-- [ ] Integration tests added/updated (if touching Gemini API integration)
-- [ ] `npm run lint` passes
-- [ ] `npm run typecheck` passes
-- [ ] `npm run test` passes
+- [ ] `npm run lint` and `npm run typecheck` pass
+- [ ] `npm run test:golden` passes; a change to its approved output is explained above, item by item
+- [ ] `npm run test:changed` passes (the tests the change reaches)
+- [ ] A new test is a reproduction of a fixed serious bug or a verdict (CONTRIBUTING.md, *Tests*); no other net test lines
 
 ## Changelog
 

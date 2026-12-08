@@ -1,18 +1,58 @@
 name: CI
 
+# A pull request and a push to main run one job on Node 24 — the Node the release workflow verifies and publishes on:
+# the checks of the whole tree (versions, addresses, lint, types, build, audit), the golden scenario (every tool on
+# recorded Gemini traffic, whatever changed) and the tests the change reaches (`vitest --changed`: every test file
+# that imports a changed file, directly or through others; a change to package.json or the Vitest config runs them
+# all). The whole suite on every Node version the package supports runs weekly, on demand (Run workflow) and — on
+# Node 24 — before every release (release.yml).
+
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "37 5 * * 1" # Mondays: the whole suite on every supported Node version
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test on Node ${{ matrix.node }}
+  check:
+    name: Check on Node 24
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the baseline ratchet of `npm run lint` and `vitest --changed` compare with the base
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check:supports # README "Supports", server.json and package-lock.json must name this package version
+      - run: npm run check:addresses # every email address in a tracked text file is in qmediat.io
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:golden
+      - name: The tests the change reaches
+        env:
+          # a pull request: its merge commit against the base branch; a push: against the commit main was on before it
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: npx vitest run --changed "$BASE" --passWithNoTests
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  full:
+    name: Test on Node ${{ matrix.node }}
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       matrix:
         node: [22, 24]
@@ -27,9 +67,9 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      - run: npm run check:supports # README "Supports", server.json and package-lock.json must name this package version
-      - run: npm run check:addresses # every email address in a tracked text file is in qmediat.io
       - run: npm run lint
+        env:
+          BASELINE_RATCHET_BASE: HEAD # a scheduled run checks main itself, not a change against it
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
