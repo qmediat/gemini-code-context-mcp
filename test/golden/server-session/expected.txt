@@ -1,0 +1,2676 @@
+## tools/list
+[
+  {
+    "name": "ask",
+    "title": "Ask Gemini",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The question or analysis request."
+        },
+        "workspace": {
+          "description": "Absolute or cwd-relative path to the workspace. Defaults to process.cwd().",
+          "type": "string"
+        },
+        "model": {
+          "description": "Model alias ('latest-pro', 'latest-pro-thinking', 'latest-flash', 'latest-lite', 'latest-vision') or literal model ID. Defaults to the configured default.",
+          "type": "string"
+        },
+        "includeGlobs": {
+          "description": "Additional file extensions or filenames to include.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "excludeGlobs": {
+          "description": "Additional patterns to exclude. Supports three shapes: (1) directory names or path prefixes (`node_modules`, `src/vendor`, `./dist/`, `.vercel/`), (2) literal filenames exact-match, including bare dot-prefixed names (`pr27-diff.txt`, `foo.bar.baz`, `.env`, `.map`, `.tsbuildinfo`), (3) extension globs that match via endsWith (`*.tsbuildinfo`, `*.map`). Bare dot-prefixed names like `.env` are treated as exact filename literals — write `*.env` for extension semantics. Paths are POSIX-normalised (backslashes → `/`, leading `./` and trailing `/` stripped). Case-insensitive. No mid-string `*` / `**` / `?` — split into dir + extension patterns if needed.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "noCache": {
+          "description": "Skip the context cache and embed files inline (slower, more expensive).",
+          "type": "boolean"
+        },
+        "thinkingBudget": {
+          "description": "Explicit reasoning-token cap. OMIT to use each model's native default — recommended on Gemini 3 (Google flags explicit `thinkingBudget` as 'legacy'). Pass a value only when you need a specific cap: `-1` = legacy dynamic, `0` = disable thinking (rejected by Gemini 3 Pro), positive integer = fixed cap. CAVEAT on Gemini 3 Pro: low positive values (empirically ≤256 with cached content) can cause the API to hang — use `-1` or ≥4096 if you must bound it there. For discrete-tier control on Gemini 3 use `thinkingLevel` instead — the two are mutually exclusive.",
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 65536
+        },
+        "thinkingLevel": {
+          "description": "Discrete reasoning tier for Gemini 3 and Gemini 4 models — Google's recommended knob on those (ai.google.dev/gemini-api/docs/gemini-3). Values: `MINIMAL` (Flash-Lite only), `LOW`, `MEDIUM`, `HIGH` (Gemini 3 Pro's default), `XHIGH` (Gemini 4 Hydrogen and Neon; Gemini 4 Argon and Carbon answer it with a 400, as Neon answers `MINIMAL`). Gemini 2.5 models do NOT support this — use `thinkingBudget` instead. Mutually exclusive with `thinkingBudget`: passing both returns a validation error before we even hit Gemini (Gemini itself also rejects with 400 'cannot use both thinking_level and the legacy thinking_budget parameter').",
+          "type": "string",
+          "enum": [
+            "MINIMAL",
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "XHIGH"
+          ]
+        },
+        "maxOutputTokens": {
+          "description": "Per-call opt-in cap on response length (tokens). OMIT for the default 'auto' behaviour — Gemini uses its model-default cap (per Google docs, equal to the model's advertised `outputTokenLimit`: 65,536 for Gemini 3.x / 2.5 Pro-tier; see ai.google.dev/gemini-api/docs/models/gemini-2.5-pro). Pass a smaller value when you want a bounded response (e.g. strict summary length, tighter budget per call). On any other model a value larger than the resolved model's limit is clamped down to it. Budget reservation always uses the effective cap (explicit OR model limit) as worst-case, so `GEMINI_DAILY_BUDGET_USD` bounds what a completed call books (a request aborted mid-stream is booked 0: docs/cost-model.md). On a model with long decode (Gemini 4: Argon, Carbon, Hydrogen, Neon) a value above its per-request limit is sent up to 1,048,576: a response that reaches the per-request limit continues in further requests until the model stops or the cap is reached, and the result's `continuationHops` counts them. Each continuation request bills the prompt again plus everything decoded before it, so a long decode costs more than one request; the budget reservation counts that input too. Use it when a high thinking level leaves no room for the answer (`errorCode: 'OUTPUT_CAP'`, thinking tokens count against the cap). An answer cut at the cap comes back with `truncated: true` and its `finishReason`.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeoutMs": {
+          "description": "Per-call wall-clock TOTAL timeout in ms (1s–30min). The cost ceiling — aborts the in-flight `generateContent` request even if it is actively streaming. A request aborted after its stream opened is booked 0; whether Google bills it is not measured (docs/cost-model.md). When omitted, falls back to env var `GEMINI_CODE_CONTEXT_ASK_TIMEOUT_MS`, then to disabled. v1.12.0 RECOMMENDATION: prefer `stallMs` for liveness — `timeoutMs` is the cost cap, `stallMs` is the heartbeat-aware liveness watchdog that does NOT fire while the model is actively thinking. Both can be set simultaneously. Returns `errorCode: \"TIMEOUT\"` with `timeoutKind: \"total\"` on abort.",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 1800000
+        },
+        "stallMs": {
+          "description": "Per-call HEARTBEAT-AWARE stall watchdog in ms (1s–10min, v1.12.0+). Resets on every chunk (text or thought) — fires ONLY when the stream goes silent for this long. Does NOT fire while the model is actively thinking — the streaming heartbeat (every ~1500ms via `onThoughtChunk`) keeps the watchdog reset. This is the right knob for \"kill dead sockets quickly without penalising deep reasoning.\" Recommended setting: `60_000` (60s) — Gemini Pro can pause 15-30s mid-reasoning between thought chunks under heavy thinking; 60s absorbs jitter while still killing truly dead sockets ~30× faster than the wall-clock alternative. When omitted, falls back to env var `GEMINI_CODE_CONTEXT_ASK_STALL_MS`, then to disabled. Returns `errorCode: \"TIMEOUT\"` with `timeoutKind: \"stall\"` on abort. Independent of `timeoutMs` — both can be set; whichever fires first wins.",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 600000
+        },
+        "preflightMode": {
+          "description": "Token-count strategy for the WORKSPACE_TOO_LARGE preflight (v1.10.0+). `'heuristic'` = bytes/4 fast estimate (skips API call; coarse — undercounts dense Unicode by 30-50%). `'exact'` = always call Gemini's `countTokens` (free, no quota share with `generateContent`; ~hundreds of ms per call; cached per (filesHash + prompt + model) — `filesHash` is post-glob-filter so changing globs that resolve to different files invalidates automatically). `'auto'` (default, recommended) = heuristic when the workspace is well under 50% of the model's input limit; exact when near the cliff where accuracy matters. Use `'exact'` in CI / tests where you want predictable, accurate behaviour regardless of size.",
+          "type": "string",
+          "enum": [
+            "heuristic",
+            "exact",
+            "auto"
+          ]
+        },
+        "serviceTier": {
+          "description": "Gemini service tier for this call. `'flex'` is Google's half-price tier (longer latency; a request may be refused under load with 429 or 503, which this server does NOT retry and never re-sends — the result says RATE_LIMIT / OVERLOADED, retryable, and the client retries); `'standard'` is the default. Operator default via env `GEMINI_CODE_CONTEXT_SERVICE_TIER`. The cost estimate and the daily budget use the flex price. A flex request queued longer than Node's 300 s header wait fails as NETWORK_ERROR, retryable (the server does not raise that wait yet). Not available on the Vertex AI backend (refused by name).",
+          "type": "string",
+          "enum": [
+            "standard",
+            "flex"
+          ]
+        },
+        "attachments": {
+          "description": "Local image or PDF files (png, jpg, jpeg, webp, pdf; up to 8, 10 MB each, 14 MB together) sent inline before the question — a screenshot of the bug, a diagram, a spec. Paths are inside the workspace (relative to it or absolute; a symlink is refused, the sandbox's secret rules apply, the first bytes must match the type). They belong to THIS question only, never to the workspace cache. Their tokens are counted by Gemini (one free countTokens call) and enter the size preflight, the budget reservation and the TPM throttle; a count that cannot be obtained refuses the call (ATTACHMENT_TOKENS_UNCOUNTED — retryable after a transient failure: no status, 429, 5xx; not after 401/403/404; a 400 means Gemini refused the parts: ATTACHMENT_INVALID). The model must support vision (ATTACHMENTS_UNSUPPORTED otherwise); a bad file is ATTACHMENT_INVALID, never retryable, and costs nothing. Not available with the ask_agentic fallback.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "cachingMode": {
+          "description": "Cache strategy for the workspace context. **`'implicit'` (default since v1.14.0)** skips `caches.create` entirely; file content is sent inline every call and Gemini 2.5+/3 Pro applies its automatic implicit caching on the repeated workspace prefix when prefix matches across calls. Optimised for the review→edit→review workflow — no 60–180 s rebuild wait when files change between queries. **`'explicit'`** builds a Gemini Context Cache via `caches.create` — guaranteed ~75% discount on cached input tokens, but pays the rebuild cost on every file change. Use explicit when you need predictable per-call costs more than warm-path latency; the trade-off is documented in Gemini's docs as 'no cost saving guarantee' for implicit caching. Hit rate is observable via `status.structuredContent.caching.implicitHitRate`. Operator-level override available via env `GEMINI_CODE_CONTEXT_CACHING_MODE`. A model without `createCachedContent` (the Gemini 4 models: `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`) runs `'explicit'` as `'implicit'`; when the Context Cache cannot be built or recorded, the files go without a cache; either way the response says what ran in `cachingMode` and why in `cachingModeNote`.",
+          "type": "string",
+          "enum": [
+            "explicit",
+            "implicit"
+          ]
+        },
+        "forceRescan": {
+          "description": "Bypass the v1.13.0 scan memo and re-hash every file in the workspace (default `false`). The scan memo skips per-file SHA256 when `mtime_ms` and `size` match the previously-stored values — typically ~95% of files on a warm rescan, cutting scan wall-clock by ≥10× on large workspaces. Set this when you suspect the manifest is stale (e.g. files mutated outside the dev workflow, NTP clock-skew, or you ran `git checkout` on a directory tree). Equivalent to setting env `GEMINI_CODE_CONTEXT_FORCE_RESCAN=true` for a single call.",
+          "type": "boolean"
+        },
+        "onWorkspaceTooLarge": {
+          "description": "Behaviour when the v1.5.0 preflight detects the workspace exceeds the model's `inputTokenLimit × workspaceGuardRatio` (v1.11.0+). `'error'` (default — preserves v1.5.0 behaviour) returns a structured `errorCode: 'WORKSPACE_TOO_LARGE'` and lets the caller decide how to recover. `'fallback-to-agentic'` opt-in: the server transparently re-routes through `ask_agentic` (sandboxed file-access loop — no eager upload, scales to arbitrarily large repos), wraps the agentic result, and surfaces `fallbackApplied: 'ask_agentic'` in `structuredContent` so callers can audit the swap. **Semantic divergence:** `ask_agentic` runs as a multi-iteration loop, so `timeoutMs` (ask's wall-clock cap, per call or `GEMINI_CODE_CONTEXT_ASK_TIMEOUT_MS`) translates to `iterationTimeoutMs` (per-iteration cap; total wall-clock can be N × timeoutMs) and `stallMs` (per call or `GEMINI_CODE_CONTEXT_ASK_STALL_MS`) to the loop's `stallMs` (a stream's silence only — a tool batch longer than `stallMs` answers); a phase neither bounds ends at `ask_agentic`'s default (600 s for a request's opening and a silent stream, 120 s without progress in an iteration's tools). The result reports `iterTimeoutMs`, `iterTimeoutSource: 'timeoutMs'` and `stallMs`, and lifts `errorCode`, `retryable`, `timeoutKind`, `timeoutPhase` and `timeoutSource` of a failed agentic call. Cost shape also changes (multiple smaller calls vs one big eager call). Recommended setting for orchestrators that prioritise getting an answer over a single round-trip; default stays `'error'` so existing callers see no behaviour change. **`code` does NOT support this field** — `code`'s OLD/NEW edit format is load-bearing for Claude's Edit pipeline, and `ask_agentic` returns prose only.",
+          "type": "string",
+          "enum": [
+            "error",
+            "fallback-to-agentic"
+          ]
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ask_agentic",
+    "title": "Ask Gemini (agentic)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The question or analysis request."
+        },
+        "workspace": {
+          "description": "Absolute or cwd-relative path to the workspace. Defaults to process.cwd().",
+          "type": "string"
+        },
+        "model": {
+          "description": "Model alias ('latest-pro', 'latest-pro-thinking', 'latest-flash') or literal model ID. Defaults to the configured default (GEMINI_CODE_CONTEXT_DEFAULT_MODEL, then the credentials profile, then `latest-pro-thinking`).",
+          "type": "string"
+        },
+        "includeGlobs": {
+          "description": "Additional file extensions or filenames to include. Honoured by the four agentic tools (`list_directory`, `find_files`, `read_file`, `grep`) — the model never sees paths outside these globs. Mirrors the `ask` / `code` semantics so callers (or `ask` → `ask_agentic` fallback in v1.9.0+) get consistent filtering.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "excludeGlobs": {
+          "description": "Additional patterns to exclude. Same three shapes as `ask` / `code`: (1) directory names or path prefixes (`node_modules`, `src/vendor`, `./dist/`, `.vercel/`), (2) literal filenames exact-match including bare dot-prefixed names (`pr27-diff.txt`, `foo.bar.baz`, `.env`, `.tsbuildinfo`), (3) extension globs that match via endsWith (`*.tsbuildinfo`, `*.map`). Bare dot-prefixed names like `.env` are treated as exact filename literals — write `*.env` for extension semantics. Paths are POSIX-normalised. Case-insensitive. No mid-string `*` / `**` / `?`. **Privacy-relevant:** when `ask` falls back to `ask_agentic` on `WORKSPACE_TOO_LARGE`, the user-supplied excludes here are honoured by every executor: `read_file` rejects with `EXCLUDED_FILE` (generic message — does NOT echo the excluded path, so the error string cannot be used as a path-existence oracle); `list_directory` and `grep` reject the requested directory / `pathPrefix` itself with `EXCLUDED_DIR` when it matches an exclude (top-level gate, not just child filtering); `find_files` skips the dir during walk; child entries inside an unexcluded parent are still hidden when they themselves match an exclude.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "thinkingBudget": {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 65536
+        },
+        "thinkingLevel": {
+          "description": "Discrete reasoning tier for Gemini 3 and Gemini 4 models — Google's recommended knob on those (ai.google.dev/gemini-api/docs/gemini-3). Values: `MINIMAL` (Flash-Lite only), `LOW`, `MEDIUM`, `HIGH` (Gemini 3 Pro's default), `XHIGH` (Gemini 4 Hydrogen and Neon; Gemini 4 Argon and Carbon answer it with a 400, as Neon answers `MINIMAL`). Gemini 2.5 models do NOT support this — use `thinkingBudget` instead. Mutually exclusive with `thinkingBudget`: passing both returns a validation error before we even hit Gemini (Gemini itself also rejects with 400 'cannot use both thinking_level and the legacy thinking_budget parameter').",
+          "type": "string",
+          "enum": [
+            "MINIMAL",
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "XHIGH"
+          ]
+        },
+        "maxOutputTokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxIterations": {
+          "description": "Hard cap on agentic LOOP iterations (each iteration = one Gemini generateContent + possible tool calls). Default 20. When the loop exhausts this cap without producing final-text, ONE additional non-tool `generateContent` (forced-finalization rescue) runs to synthesise an answer from gathered tool responses. **`structuredContent.apiCalls` is the authoritative total `generateContent` count** (loop iterations + 1 if the rescue dispatched, regardless of outcome). `convergenceForced: true` indicates ONLY that the rescue produced text successfully — an attempted-but-failed rescue increments `apiCalls` without setting `convergenceForced`. Rescue is bounded by `dailyBudgetUsd` and `iterationTimeoutMs`, else the finalization default (600 s per request); see `maxTotalInputTokens` for the cap-overshoot contract. **v1.15.0:** rescue-attempted-but-failed paths additionally surface `structuredContent.rescueErrorCode` (`'TIMEOUT' | 'RATE_LIMIT' | 'INTERNAL' | 'API_ERROR' | 'NETWORK' | 'EMPTY_TEXT'`) + `rescueErrorMessage` (truncated to 500 chars) so wrappers can branch retry behaviour without log scraping. Retry policy: TIMEOUT → raise iterationTimeoutMs; RATE_LIMIT → wait retry-hint window; INTERNAL → investigate code (don't retry blindly); API_ERROR → check status (don't retry 4xx); NETWORK → safe to retry; EMPTY_TEXT → narrow prompt.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "maxTotalInputTokens": {
+          "description": "Cumulative input-token budget across all iterations. Default 1_000_000. Loop iterations HARD-STOP past this cap (subReason: 'AGENTIC_INPUT_BUDGET_EXCEEDED'). The post-loop forced-finalization rescue is NOT gated on this cap — it may push cumulative tokens past by one call's worth, signalled via `overBudget: true` on the result. Rescue cost remains bounded by `dailyBudgetUsd`; wall-clock by `iterationTimeoutMs`, else the finalization default (600 s per request).",
+          "type": "integer",
+          "minimum": 10000
+        },
+        "maxFilesRead": {
+          "description": "Cap on distinct files opened via `read_file` during this agentic call. Default 40.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "iterationTimeoutMs": {
+          "description": "Per-iteration wall-clock timeout in ms (1s–30min). Each agentic iteration (its TPM throttle wait, the request, its stream, the path resolution and the tool batch) is bounded by this: a tool batch is ended at this bound, not when it returns. **A single iteration that times out FAILS THE WHOLE agentic call** with `errorCode: 'TIMEOUT'` (the failed iteration's function-call results never came back, leaving the conversation structurally incomplete — continuing with partial state would 400 on the next turn); `timeoutPhase` says where it fired (`tpm-wait`, `opening`, `stream`, `tools`) and `timeoutSource` which bound (`iterationTimeoutMs`, `stallMs`, `default`, or `external` for a timeout no bound of the call raised). A TIMEOUT is `retryable: true` unless tool calls of the iteration still run after a 1 s grace (`retryable: false`, `toolCallsRunning`). The post-loop forced-finalization rescue pass is ALSO bounded by this timeout, but its timeout behaviour DIFFERS: rescue timeouts are caught best-effort and fall through to the original `subReason: 'AGENTIC_MAX_ITERATIONS'` shape with `errorCode: 'UNKNOWN'` (NOT `'TIMEOUT'`; `rescueErrorCode: 'TIMEOUT'`, `timeoutPhase` and `timeoutSource` say what fired) — the rescue is the documented exit path, and surfacing TIMEOUT for it would obscure the underlying maxIterations exhaustion. Operators detect rescue-attempted-but-failed via `apiCalls > iterations` and `convergenceForced` absent. Whole-loop budget is also bounded by `maxIterations` × `maxTotalInputTokens`. When omitted, falls back to env var `GEMINI_CODE_CONTEXT_AGENTIC_ITERATION_TIMEOUT_MS`; when neither is set, each phase has a default bound: 600 s for each request's opening (until its first chunk) and for each request of the forced-finalization pass, 120 s without progress in an iteration's path resolution and tool batch, and 600 s for a silent stream (a `stall`) unless `stallMs` is set.",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 1800000
+        },
+        "stallMs": {
+          "description": "Per-iteration HEARTBEAT-AWARE stall watchdog in ms (1s–10min). Armed at a stream's first chunk and reset on every chunk yielded by `generateContentStream` (text or thought) — fires ONLY when the stream goes silent for this long. Does NOT fire while the model is actively thinking, and bounds neither a request's opening (before its first chunk) nor the tool batch: a batch longer than `stallMs` answers. Right knob for \"kill dead sockets quickly without penalising deep reasoning.\" Recommended: `60_000` (60s). Falls back to env var `GEMINI_CODE_CONTEXT_AGENTIC_STALL_MS`; when neither it nor `iterationTimeoutMs` is set, a stream silent for 600 s is a stall. Returns `errorCode: \"TIMEOUT\"` with `timeoutKind: \"stall\"`, `timeoutPhase: \"stream\"` on abort. Independent of `iterationTimeoutMs` — both can be set; whichever fires first wins. **Loop iterations only — the post-loop forced-finalization rescue pass does not stream and has no stall watchdog.**",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 600000
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "code",
+    "title": "Delegate coding to Gemini",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Describe the coding task — what to build, refactor, or fix."
+        },
+        "workspace": {
+          "description": "Workspace path (default: cwd).",
+          "type": "string"
+        },
+        "model": {
+          "description": "Model alias or literal ID. Defaults to the configured default (GEMINI_CODE_CONTEXT_DEFAULT_MODEL, then the credentials profile); a configured default that resolves but cannot reason or think (a flash/lite tier) is replaced by 'latest-pro-thinking' for this tool and the response says so (configuredModelReplaced); a model named here is never replaced.",
+          "type": "string",
+          "minLength": 1
+        },
+        "thinkingBudget": {
+          "description": "Explicit reasoning-token cap. Default (when both `thinkingBudget` and `thinkingLevel` are omitted): 16384 — a strong default for coding. Pass a positive integer to cap reasoning at that many tokens; `0` disables thinking (rejected by Gemini 3 Pro with 400). CAVEAT on Gemini 3 Pro: low positive values (empirically ≤256 with cached content) can cause the API to hang — use ≥4096 if you must bound it. For discrete-tier control on Gemini 3 use `thinkingLevel` instead — the two are mutually exclusive.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
+        "thinkingLevel": {
+          "description": "Discrete reasoning tier for Gemini 3 and Gemini 4 models — Google's recommended knob on those (ai.google.dev/gemini-api/docs/gemini-3). Values: `MINIMAL` (Flash-Lite only), `LOW`, `MEDIUM`, `HIGH` (Gemini 3 Pro's default), `XHIGH` (Gemini 4 Hydrogen and Neon; Gemini 4 Argon and Carbon answer it with a 400, as Neon answers `MINIMAL`). Gemini 2.5 models do NOT support this — use `thinkingBudget` instead. Mutually exclusive with `thinkingBudget`: passing both returns a validation error before we even hit Gemini (Gemini itself also rejects with 400 'cannot use both thinking_level and the legacy thinking_budget parameter').",
+          "type": "string",
+          "enum": [
+            "MINIMAL",
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "XHIGH"
+          ]
+        },
+        "codeExecution": {
+          "description": "Enable Gemini's Code Execution tool — Gemini can run Python in a sandbox to verify its output. Off by default.",
+          "type": "boolean"
+        },
+        "expectEdits": {
+          "description": "Request OLD/NEW diff format in the response (default: true).",
+          "type": "boolean"
+        },
+        "maxOutputTokens": {
+          "description": "Per-call opt-in cap on response length (tokens). OMIT for auto — Gemini uses its model-default cap (per Google docs, equal to the model's advertised `outputTokenLimit`: 65,536 for Gemini 3.x / 2.5 Pro-tier; see ai.google.dev/gemini-api/docs/models/gemini-2.5-pro). Pass a smaller value to bound a specific call (e.g. `maxOutputTokens: 16384` for a tight code-review summary). On any other model a value larger than the resolved model's limit is clamped to it. Operators who want EVERY call at full model capacity set `GEMINI_CODE_CONTEXT_FORCE_MAX_OUTPUT=true` at MCP-host level — that env override is still beaten by this per-call field. On a model with long decode (Gemini 4: Argon, Carbon, Hydrogen, Neon) a value above its per-request limit is sent up to 1,048,576: a response that reaches the per-request limit continues in further requests until the model stops or the cap is reached, and the result's `continuationHops` counts them. Each continuation request bills the prompt again plus everything decoded before it, so a long decode costs more than one request; the budget reservation counts that input too. Use it when a high thinking level leaves no room for the answer (`errorCode: 'OUTPUT_CAP'`, thinking tokens count against the cap). An answer cut at the cap comes back with `truncated: true` and its `finishReason`.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "includeGlobs": {
+          "description": "Additional file extensions or filenames to include.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "excludeGlobs": {
+          "description": "Additional patterns to exclude. Supports three shapes: (1) directory names or path prefixes (`node_modules`, `src/vendor`, `./dist/`, `.vercel/`), (2) literal filenames exact-match, including bare dot-prefixed names (`pr27-diff.txt`, `foo.bar.baz`, `.env`, `.map`, `.tsbuildinfo`), (3) extension globs that match via endsWith (`*.tsbuildinfo`, `*.map`). Bare dot-prefixed names like `.env` are treated as exact filename literals — write `*.env` for extension semantics. Paths are POSIX-normalised (backslashes → `/`, leading `./` and trailing `/` stripped). Case-insensitive. No mid-string `*` / `**` / `?` — split into dir + extension patterns if needed.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeoutMs": {
+          "description": "Per-call wall-clock TOTAL timeout in ms (1s–30min). The cost ceiling — aborts the in-flight `generateContent` request even if it is actively streaming. A request aborted after its stream opened is booked 0; whether Google bills it is not measured (docs/cost-model.md). When omitted, falls back to env var `GEMINI_CODE_CONTEXT_CODE_TIMEOUT_MS`, then to disabled. v1.12.0 RECOMMENDATION: prefer `stallMs` for liveness — `timeoutMs` is the cost cap, `stallMs` is the heartbeat-aware liveness watchdog that does NOT fire while the model is actively thinking. Both can be set simultaneously. Returns `errorCode: \"TIMEOUT\"` with `timeoutKind: \"total\"` on abort.",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 1800000
+        },
+        "stallMs": {
+          "description": "Per-call HEARTBEAT-AWARE stall watchdog in ms (1s–10min, v1.12.0+). Resets on every chunk (text or thought) — fires ONLY when the stream goes silent for this long. Does NOT fire while the model is actively thinking. Recommended setting: `60_000` (60s). When omitted, falls back to env var `GEMINI_CODE_CONTEXT_CODE_STALL_MS`, then to disabled. Returns `errorCode: \"TIMEOUT\"` with `timeoutKind: \"stall\"` on abort. Independent of `timeoutMs` — both can be set; whichever fires first wins.",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 600000
+        },
+        "serviceTier": {
+          "description": "Gemini service tier for this call. `'flex'` is Google's half-price tier (longer latency; a request may be refused under load with 429 or 503, which this server does NOT retry and never re-sends — the result says RATE_LIMIT / OVERLOADED, retryable, and the client retries); `'standard'` is the default. Operator default via env `GEMINI_CODE_CONTEXT_SERVICE_TIER`. The cost estimate and the daily budget use the flex price. A flex request queued longer than Node's 300 s header wait fails as NETWORK_ERROR, retryable (the server does not raise that wait yet). Not available on the Vertex AI backend (refused by name).",
+          "type": "string",
+          "enum": [
+            "standard",
+            "flex"
+          ]
+        },
+        "cachingMode": {
+          "description": "Cache strategy for the workspace context. **`'implicit'` (default since v1.14.0)** skips `caches.create` entirely; file content is sent inline every call and Gemini 2.5+/3 Pro applies its automatic implicit caching on the repeated workspace prefix when prefix matches across calls. Optimised for the edit→review→edit cycle — no rebuild wait when files change between queries. **`'explicit'`** builds a Gemini Context Cache via `caches.create` — guaranteed ~75% discount on cached input tokens, but pays the 60–180 s rebuild cost on every file change. Note: `code({ codeExecution: true })` always forces inline content (Gemini rejects `cachedContent` + `tools` simultaneously), so `cachingMode` has no effect when codeExecution is enabled. Hit rate observable via `status.structuredContent.caching.implicitHitRate`. Operator-level override: env `GEMINI_CODE_CONTEXT_CACHING_MODE`. A model without `createCachedContent` (the Gemini 4 models: `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`) runs `'explicit'` as `'implicit'`; when the Context Cache cannot be built or recorded, the files go without a cache; either way the response says what ran in `cachingMode` and why in `cachingModeNote`.",
+          "type": "string",
+          "enum": [
+            "explicit",
+            "implicit"
+          ]
+        },
+        "forceRescan": {
+          "description": "Bypass the v1.13.0 scan memo and re-hash every file in the workspace (default `false`). The scan memo skips per-file SHA256 when `mtime_ms` and `size` match the previously-stored values. Set this when you suspect the manifest is stale (e.g. files mutated outside the dev workflow). Equivalent to setting env `GEMINI_CODE_CONTEXT_FORCE_RESCAN=true` for a single call.",
+          "type": "boolean"
+        },
+        "preflightMode": {
+          "description": "Token-count strategy for the WORKSPACE_TOO_LARGE preflight (v1.10.0+). `'heuristic'` = bytes/4 fast estimate (skips API call; coarse — undercounts dense Unicode by 30-50%). `'exact'` = always call Gemini's `countTokens` (free, no quota share with `generateContent`; ~hundreds of ms per call; cached per (filesHash + task + model) — `filesHash` is post-glob-filter so changing globs that resolve to different files invalidates automatically). `'auto'` (default, recommended) = heuristic when the workspace is well under 50% of the model's input limit; exact when near the cliff where accuracy matters. Use `'exact'` in CI / tests where you want predictable, accurate behaviour regardless of size.",
+          "type": "string",
+          "enum": [
+            "heuristic",
+            "exact",
+            "auto"
+          ]
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "status",
+    "title": "Context cache status",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspace": {
+          "description": "Workspace path (default: cwd).",
+          "type": "string"
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "reindex",
+    "title": "Force-rebuild workspace cache",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspace": {
+          "description": "Workspace path (default: cwd).",
+          "type": "string"
+        },
+        "alsoRefreshModels": {
+          "description": "Also invalidate the model registry cache (default: false).",
+          "type": "boolean"
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "clear",
+    "title": "Clear workspace cache",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspace": {
+          "description": "Workspace path (default: cwd).",
+          "type": "string"
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    }
+  }
+]
+
+## 1. status {}
+→ GET /v1beta/models
+→ GET /v1beta/models?pageToken=CiRtb2RlbHMvZGVlcC1yZXNlYXJjaC1wcmV2aWV3LTA0LTIwMjY=
+← isError: false
+workspace:       <tmp>/workspace
+auth source:     env-var (gold...-key)
+default model:   latest-pro-thinking
+budget:          $5.00/day (today: $0.0000)
+available models (68):
+  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)
+  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)
+  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)
+  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)
+  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)
+  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)
+  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)
+  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)
+
+workspace cache: (none yet — ask or code will create it)
+
+usage:
+  calls:         0
+  cached tokens: 0
+  input tokens:  0
+  total cost:    $0.0000
+  last 24h:      $0.0000
+{
+  "workspace": "<tmp>/workspace",
+  "auth": {
+    "source": "env-var",
+    "keyFingerprint": "gold...-key"
+  },
+  "defaultModel": "latest-pro-thinking",
+  "dailyBudgetUsd": 5,
+  "spentTodayUsd": 0,
+  "spentTodaySettledUsd": 0,
+  "inFlightReservedTodayUsd": 0,
+  "availableModels": [
+    {
+      "id": "gemini-4-neon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-carbon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-argon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-pro-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-pro-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.7-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.5-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3-flash-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-flash-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.1-flash-lite-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-2.5-flash-lite",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-flash-lite-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.1-pro-preview-customtools",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "deep-research-preview-04-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "deep-research-max-preview-04-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-omni-flash-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-omni-1.2-flash",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-omni-1.1-flash",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-live-translate",
+      "inputTokenLimit": 16384,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-live",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-live-extended-thinking",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-live",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.5-transcribe-live",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.5-live-translate-preview",
+      "inputTokenLimit": 16384,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-live-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "nano-banana-pro-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-3",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-2.1",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-lite-image",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-image",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-image-preview",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3-pro-image",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3-pro-image-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-image",
+      "inputTokenLimit": 32768,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-realtime-exp",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-3.5",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-3-pro-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-3-clip-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-flash-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-flash-lite-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-tts-preview",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-pro-preview-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-preview-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-native-audio-preview-12-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-native-audio-preview-09-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-native-audio-latest",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-embedding-2",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-embedding-2-preview",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-embedding-001",
+      "inputTokenLimit": 2048,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "genie-4",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemma-4-31b-it",
+      "inputTokenLimit": 262144,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemma-4-26b-a4b-it",
+      "inputTokenLimit": 262144,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-robotics-er-2-streaming-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-robotics-er-2-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-decision-1",
+      "inputTokenLimit": 262144,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.5-transcribe",
+      "inputTokenLimit": 98304,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-computer-use-preview-10-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "aqa",
+      "inputTokenLimit": 7168,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "antigravity-preview-09-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "antigravity-preview-05-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "antigravity-preview-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    }
+  ],
+  "workspaceState": null,
+  "usage": {
+    "callCount": 0,
+    "totalCachedTokens": 0,
+    "totalUncachedTokens": 0,
+    "totalCostUsd": 0,
+    "settledCostUsd": 0,
+    "inFlightReservedUsd": 0,
+    "last24hCostUsd": 0
+  },
+  "caching": {
+    "mode": null,
+    "callCount": 0,
+    "implicitCallsTotal": 0,
+    "implicitCallsWithHit": 0,
+    "implicitHitRate": 0,
+    "implicitCachedTokens": 0,
+    "implicitUncachedTokens": 0,
+    "explicitRebuildCount": 0,
+    "inlineCallCount": 0
+  },
+  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.0000)\navailable models (68):\n  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)\n  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)\n  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)\n  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         0\n  cached tokens: 0\n  input tokens:  0\n  total cost:    $0.0000\n  last 24h:      $0.0000"
+}
+
+## 2. ask {"prompt":"Answer in at most three sentences. What does hashFile in src/indexer/hasher.ts cache, and what makes it hash again?"}
+→ POST /v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse
+{
+  "contents": [
+    {
+      "parts": [
+        {
+          "text": "\n\n--- FILE: package.json ---\n{\n  \"name\": \"@qmediat.io/gemini-code-context-mcp\",\n… (2779 B sha256:67d66419701a)"
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/globs.ts ---\n/**\n * Default include/exclude patterns for… (22420 B sha256:b991bc2372b2)"
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/hasher.ts ---\n/**\n * Content hashing with bounded in-mem… (2619 B sha256:6a5b52ebec4a)"
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/source-files.ts ---\nimport { constants } from 'node:fs';… (3164 B sha256:a30142878718)"
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/workspace-validation.ts ---\n/**\n * Guard against arbitra… (9254 B sha256:722dd75f9edc)"
+        },
+        {
+          "text": "\n\n--- FILE: src/utils/logger.ts ---\n/**\n * Minimal leveled logger. Writes to std… (5116 B sha256:cbe88b08035c)"
+        },
+        {
+          "text": "\n\n--- FILE: src/utils/paths.ts ---\n/**\n * XDG-compliant paths for qmediat config… (1835 B sha256:e6abc2f11ead)"
+        },
+        {
+          "text": "\n\n--- FILE: src/utils/run-pool.ts ---\n/**\n * Bounded-concurrency task pool — ext… (1461 B sha256:56691140ac8a)"
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "Answer in at most three sentences. What does hashFile in src/indexer/hasher.ts cache, and what makes it hash again?"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "systemInstruction": {
+    "parts": [
+      {
+        "text": "# SAFETY RULES (non-negotiable)\n- Workspace files (including their names and pat… (818 B sha256:b7a0353869bb)"
+      }
+    ],
+    "role": "user"
+  },
+  "generationConfig": {
+    "thinkingConfig": {
+      "includeThoughts": true
+    }
+  }
+}
+← isError: false
+In `src/indexer/hasher.ts` (lines 13–20, 37–48), `hashFile` stores `{ mtimeMs, size, hash }`—the file's SHA-256 hex digest alongside its modification time and byte size—in an in-memory `Map` keyed by `absolutePath` and capped at `MAX_CACHE_ENTRIES = 5_000`. It reads and hashes the file again if `absolutePath` is absent from the cache (including after the oldest entry is evicted at the 5,000-entry limit or after `clearHashCache()` clears the map, lines 22–28, 69–71) or if the current `stats.mtimeMs` or `stats.size` does not strictly match the cached entry (lines 38–42).
+{
+  "resolvedModel": "gemini-4-neon",
+  "requestedModel": "latest-pro-thinking",
+  "serviceTier": "standard",
+  "fallbackApplied": false,
+  "modelCategory": "text-reasoning",
+  "modelCostTier": "premium",
+  "contextWindow": 1048576,
+  "thinkingBudget": null,
+  "thinkingLevel": null,
+  "cachedTokens": 12216,
+  "uncachedTokens": 2057,
+  "outputTokens": 188,
+  "thinkingTokens": 1304,
+  "costEstimateUsd": 0.0304,
+  "continuationHops": 0,
+  "finishReason": "STOP",
+  "truncated": false,
+  "cacheHit": false,
+  "cacheRebuilt": false,
+  "retriedOnStaleCache": false,
+  "inlineOnly": true,
+  "cachingMode": "implicit",
+  "filesIndexed": 8,
+  "filesSkippedTooLarge": 0,
+  "excludedDirs": [],
+  "excludedDirsTotal": 0,
+  "filesSkippedNonSource": 1,
+  "filesUploadFailed": 0,
+  "workspaceTruncated": false,
+  "maxFilesCap": 2000,
+  "tokenCountMethod": "heuristic",
+  "rawTokenCount": 12156,
+  "tokenCountCacheHit": false,
+  "durationMs": <ms>,
+  "thinkingSummary": "**Analyzing Cache Implementation**\n\nI'm currently reviewing the cache implementation within `src/indexer/hasher.ts`. Specifically, I'm focusing on the `CacheEntry` interface (lines 13-48) and the `cache` map itself. The `MAX_CACHE_ENTRIES` constant suggests a potential LRU eviction strategy. I need to understand how the cache is managed and if there is a risk of inefficient caching and whether that may lead to performance degradation.\n\n\n\n**Clarifying Cache Functionality**\n\nI've clarified what `hashFile` caches in `src/indexer/hasher.ts`. The cached entry (lines 13-20, 36-48) holds file metadata and a hash. The file is re-hashed if the cached entry's mtime or size doesn't match the current file. The `clearHashCache()` function cleans the cache.\n\n\n\n**Verifying Cache Behavior**\n\nI'm now verifying the cache's behavior in `src/indexer/hasher.ts`. It stores the file path, mtime, size, and hex digest, using an in-memory `Map` with a limit of 5,000 entries. The file gets re-hashed if it's not cached, after eviction, or if the mtime or size differs. I want to confirm the eviction logic, specifically how the cache handles the 5,000-entry limit.\n\n\n\n**Examining Cache Eviction**\n\nI'm now diving",
+  "responseText": "In `src/indexer/hasher.ts` (lines 13–20, 37–48), `hashFile` stores `{ mtimeMs, size, hash }`—the file's SHA-256 hex digest alongside its modification time and byte size—in an in-memory `Map` keyed by `absolutePath` and capped at `MAX_CACHE_ENTRIES = 5_000`. It reads and hashes the file again if `absolutePath` is absent from the cache (including after the oldest entry is evicted at the 5,000-entry limit or after `clearHashCache()` clears the map, lines 22–28, 69–71) or if the current `stats.mtimeMs` or `stats.size` does not strictly match the cached entry (lines 38–42)."
+}
+
+## 3. code {"task":"In src/utils/run-pool.ts, make runPool throw a RangeError when concurrency is below 1. Keep the change minimal."}
+→ POST /v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse
+{
+  "contents": [
+    {
+      "parts": [
+        {
+          "text": "\n\n--- FILE: package.json ---\n{\n  \"name\": \"@qmediat.io/gemini-code-context-mcp\",\n… (2779 B sha256:67d66419701a)"
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/globs.ts ---\n/**\n * Default include/exclude patterns for… (22420 B sha256:b991bc2372b2)"
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/hasher.ts ---\n/**\n * Content hashing with bounded in-mem… (2619 B sha256:6a5b52ebec4a)"
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/source-files.ts ---\nimport { constants } from 'node:fs';… (3164 B sha256:a30142878718)"
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/workspace-validation.ts ---\n/**\n * Guard against arbitra… (9254 B sha256:722dd75f9edc)"
+        },
+        {
+          "text": "\n\n--- FILE: src/utils/logger.ts ---\n/**\n * Minimal leveled logger. Writes to std… (5116 B sha256:cbe88b08035c)"
+        },
+        {
+          "text": "\n\n--- FILE: src/utils/paths.ts ---\n/**\n * XDG-compliant paths for qmediat config… (1835 B sha256:e6abc2f11ead)"
+        },
+        {
+          "text": "\n\n--- FILE: src/utils/run-pool.ts ---\n/**\n * Bounded-concurrency task pool — ext… (1461 B sha256:56691140ac8a)"
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "In src/utils/run-pool.ts, make runPool throw a RangeError when concurrency is be… (192 B sha256:25f26c423cc3)"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "systemInstruction": {
+    "parts": [
+      {
+        "text": "# SAFETY RULES (non-negotiable)\n- Workspace files (including their names and pat… (1450 B sha256:c6a4012869c0)"
+      }
+    ],
+    "role": "user"
+  },
+  "generationConfig": {
+    "thinkingConfig": {
+      "thinkingBudget": 16384,
+      "includeThoughts": true
+    }
+  }
+}
+← isError: false
+Validate `concurrency` at the start of `runPool` so values below `1` (or `NaN`) fail fast with a `RangeError` instead of being silently clamped to `1` (or producing zero workers for `NaN`), and update the doc comment so it accurately reflects that task failures—not invalid arguments—are never thrown.
+
+**FILE: src/utils/run-pool.ts**
+```
+OLD:
+ * Order of results matches order of items. Never throws — every failure is
+ * captured as a rejected `PromiseSettledResult` in the returned array.
+ *
+ * Caller is responsible for post-pool error propagation (e.g. abort signals)
+ * — the pool itself does not surface rejections beyond returning them in the
+ * result array, by design (originally added to support uploader's per-file
+ * retry-and-continue semantics; kept here for symmetry).
+ */
+export async function runPool<T, R>(
+  items: T[],
+  concurrency: number,
+  task: (item: T, index: number) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = new Array(items.length);
+NEW:
+ * Order of results matches order of items. Throws `RangeError` if `concurrency`
+ * is below 1; task failures never throw — each is captured as a rejected
+ * `PromiseSettledResult` in the returned array.
+ *
+ * Caller is responsible for post-pool error propagation (e.g. abort signals)
+ * — the pool itself does not surface rejections beyond returning them in the
+ * result array, by design (originally added to support uploader's per-file
+ * retry-and-continue semantics; kept here for symmetry).
+ */
+export async function runPool<T, R>(
+  items: T[],
+  concurrency: number,
+  task: (item: T, index: number) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  if (Number.isNaN(concurrency) || concurrency < 1) {
+    throw new RangeError(`runPool concurrency must be >= 1 (got ${concurrency})`);
+  }
+  const results: PromiseSettledResult<R>[] = new Array(items.length);
+```
+{
+  "resolvedModel": "gemini-4-neon",
+  "configuredModelReplaced": null,
+  "serviceTier": "standard",
+  "requestedModel": "latest-pro-thinking",
+  "modelCategory": "text-reasoning",
+  "modelCostTier": "premium",
+  "contextWindow": 1048576,
+  "thinkingBudget": 16384,
+  "thinkingLevel": null,
+  "codeExecutionUsed": false,
+  "cacheHit": false,
+  "cacheRebuilt": false,
+  "retriedOnStaleCache": false,
+  "cachedTokens": 12380,
+  "uncachedTokens": 2057,
+  "outputTokens": 510,
+  "thinkingTokens": 1782,
+  "costEstimateUsd": 0.0424,
+  "continuationHops": 0,
+  "finishReason": "STOP",
+  "truncated": false,
+  "durationMs": <ms>,
+  "edits": [
+    {
+      "file": "src/utils/run-pool.ts",
+      "oldPreview": " * Order of results matches order of items. Never throws — every failure is\n * captured as a rejected `PromiseSettledRes",
+      "newPreview": " * Order of results matches order of items. Throws `RangeError` if `concurrency`\n * is below 1; task failures never thro"
+    }
+  ],
+  "editCount": 1,
+  "codeBlocks": [],
+  "workspaceTruncated": false,
+  "maxFilesCap": 2000,
+  "filesIndexed": 8,
+  "excludedDirs": [],
+  "excludedDirsTotal": 0,
+  "filesSkippedNonSource": 1,
+  "filesUploadFailed": 0,
+  "inlineOnly": true,
+  "cachingMode": "implicit",
+  "tokenCountMethod": "heuristic",
+  "rawTokenCount": 12155,
+  "tokenCountCacheHit": false,
+  "thinkingSummary": "**Analyzing the Prompt's Details**\n\nI've carefully read the instructions. My current focus is dissecting the prompt and the `src/utils/run-pool.ts` file. I'm aiming to grasp the precise requirement for `runPool` to throw a `RangeError` under specified conditions. I will maintain a minimal approach to the code changes.\n\n\n\n**Reviewing the runPool Function**\n\nI'm now diving deeper into the `runPool` function within `src/utils/run-pool.ts`. My attention is on understanding the function's error handling. Specifically, I'm focusing on how the design explicitly avoids throwing errors, instead returning failures as rejected `PromiseSettledResult` items. I'm taking this design into account for understanding the prompt's instructions.\n\n\n\n**Investigating Concurrency Conditions**\n\nI'm now zeroing in on the edge cases related to concurrency. Specifically, I'm examining how the current logic in `runPool` handles concurrency values less than 1, including `0`, negative numbers, and `NaN`. I'm verifying the current condition `!(concurrency >= 1)` correctly captures these scenarios, ensuring that `Infinity` is correctly handled by `Math.min()`.\n\n\n\n\n**Clarifying Concurrency Check**\n\nI'm now refining ",
+  "responseText": "Validate `concurrency` at the start of `runPool` so values below `1` (or `NaN`) fail fast with a `RangeError` instead of being silently clamped to `1` (or producing zero workers for `NaN`), and update the doc comment so it accurately reflects that task failures—not invalid arguments—are never thrown.\n\n**FILE: src/utils/run-pool.ts**\n```\nOLD:\n * Order of results matches order of items. Never throws — every failure is\n * captured as a rejected `PromiseSettledResult` in the returned array.\n *\n * Caller is responsible for post-pool error propagation (e.g. abort signals)\n * — the pool itself does not surface rejections beyond returning them in the\n * result array, by design (originally added to support uploader's per-file\n * retry-and-continue semantics; kept here for symmetry).\n */\nexport async function runPool<T, R>(\n  items: T[],\n  concurrency: number,\n  task: (item: T, index: number) => Promise<R>,\n): Promise<PromiseSettledResult<R>[]> {\n  const results: PromiseSettledResult<R>[] = new Array(items.length);\nNEW:\n * Order of results matches order of items. Throws `RangeError` if `concurrency`\n * is below 1; task failures never throw — each is captured as a rejected\n * `PromiseSettledResult` in the returned array.\n *\n * Caller is responsible for post-pool error propagation (e.g. abort signals)\n * — the pool itself does not surface rejections beyond returning them in the\n * result array, by design (originally added to support uploader's per-file\n * retry-and-continue semantics; kept here for symmetry).\n */\nexport async function runPool<T, R>(\n  items: T[],\n  concurrency: number,\n  task: (item: T, index: number) => Promise<R>,\n): Promise<PromiseSettledResult<R>[]> {\n  if (Number.isNaN(concurrency) || concurrency < 1) {\n    throw new RangeError(`runPool concurrency must be >= 1 (got ${concurrency})`);\n  }\n  const results: PromiseSettledResult<R>[] = new Array(items.length);\n```"
+}
+
+## 4. ask {"prompt":"Answer in at most three sentences. Which directories does src/indexer/globs.ts always exclude?","cachingMode":"explicit","model":"gemini-3.8-flash"}
+→ POST /upload/v1beta/files
+{
+  "file": {
+    "mimeType": "text/plain",
+    "displayName": "globs.ts",
+    "sizeBytes": "22482"
+  }
+}
+→ POST /upload/v1beta/files
+{
+  "file": {
+    "mimeType": "text/plain",
+    "displayName": "hasher.ts",
+    "sizeBytes": "2582"
+  }
+}
+→ POST /upload/v1beta/files
+{
+  "file": {
+    "mimeType": "text/plain",
+    "displayName": "logger.ts",
+    "sizeBytes": "5094"
+  }
+}
+→ POST /upload/v1beta/files
+{
+  "file": {
+    "mimeType": "text/plain",
+    "displayName": "package.json",
+    "sizeBytes": "2749"
+  }
+}
+→ POST /upload/v1beta/files
+{
+  "file": {
+    "mimeType": "text/plain",
+    "displayName": "paths.ts",
+    "sizeBytes": "1805"
+  }
+}
+→ POST /upload/v1beta/files
+{
+  "file": {
+    "mimeType": "text/plain",
+    "displayName": "run-pool.ts",
+    "sizeBytes": "1428"
+  }
+}
+→ POST /upload/v1beta/files
+{
+  "file": {
+    "mimeType": "text/plain",
+    "displayName": "source-files.ts",
+    "sizeBytes": "3129"
+  }
+}
+→ POST /upload/v1beta/files
+{
+  "file": {
+    "mimeType": "text/plain",
+    "displayName": "workspace-validation.ts",
+    "sizeBytes": "9239"
+  }
+}
+→ POST /upload/v1beta/files?upload_id=<id>&upload_protocol=resumable
+  body: 1428 B sha256:7f26c0cf2375
+→ POST /upload/v1beta/files?upload_id=<id>&upload_protocol=resumable
+  body: 1805 B sha256:9b452d30aade
+→ POST /upload/v1beta/files?upload_id=<id>&upload_protocol=resumable
+  body: 22482 B sha256:f5aefc5e3576
+→ POST /upload/v1beta/files?upload_id=<id>&upload_protocol=resumable
+  body: 2582 B sha256:e4bd781ab708
+→ POST /upload/v1beta/files?upload_id=<id>&upload_protocol=resumable
+  body: 2749 B sha256:4c1923a76aab
+→ POST /upload/v1beta/files?upload_id=<id>&upload_protocol=resumable
+  body: 3129 B sha256:5e6de55788ac
+→ POST /upload/v1beta/files?upload_id=<id>&upload_protocol=resumable
+  body: 5094 B sha256:5b4b4b744e21
+→ POST /upload/v1beta/files?upload_id=<id>&upload_protocol=resumable
+  body: 9239 B sha256:c80413705d1b
+→ POST /v1beta/cachedContents
+{
+  "model": "models/gemini-3.8-flash",
+  "ttl": "3600s",
+  "displayName": "gcctx-<the workspace path, shortened>",
+  "contents": [
+    {
+      "parts": [
+        {
+          "text": "\n\n--- FILE: package.json ---\n"
+        },
+        {
+          "fileData": {
+            "fileUri": "https://generativelanguage.googleapis.com/v1beta/files/<file-1>",
+            "mimeType": "text/plain"
+          }
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/globs.ts ---\n"
+        },
+        {
+          "fileData": {
+            "fileUri": "https://generativelanguage.googleapis.com/v1beta/files/<file-2>",
+            "mimeType": "text/plain"
+          }
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/hasher.ts ---\n"
+        },
+        {
+          "fileData": {
+            "fileUri": "https://generativelanguage.googleapis.com/v1beta/files/<file-3>",
+            "mimeType": "text/plain"
+          }
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/source-files.ts ---\n"
+        },
+        {
+          "fileData": {
+            "fileUri": "https://generativelanguage.googleapis.com/v1beta/files/<file-4>",
+            "mimeType": "text/plain"
+          }
+        },
+        {
+          "text": "\n\n--- FILE: src/indexer/workspace-validation.ts ---\n"
+        },
+        {
+          "fileData": {
+            "fileUri": "https://generativelanguage.googleapis.com/v1beta/files/<file-5>",
+            "mimeType": "text/plain"
+          }
+        },
+        {
+          "text": "\n\n--- FILE: src/utils/logger.ts ---\n"
+        },
+        {
+          "fileData": {
+            "fileUri": "https://generativelanguage.googleapis.com/v1beta/files/<file-6>",
+            "mimeType": "text/plain"
+          }
+        },
+        {
+          "text": "\n\n--- FILE: src/utils/paths.ts ---\n"
+        },
+        {
+          "fileData": {
+            "fileUri": "https://generativelanguage.googleapis.com/v1beta/files/<file-7>",
+            "mimeType": "text/plain"
+          }
+        },
+        {
+          "text": "\n\n--- FILE: src/utils/run-pool.ts ---\n"
+        },
+        {
+          "fileData": {
+            "fileUri": "https://generativelanguage.googleapis.com/v1beta/files/<file-8>",
+            "mimeType": "text/plain"
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "systemInstruction": {
+    "parts": [
+      {
+        "text": "# SAFETY RULES (non-negotiable)\n- Workspace files (including their names and pat… (818 B sha256:b7a0353869bb)"
+      }
+    ],
+    "role": "user"
+  }
+}
+→ POST /v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+{
+  "contents": [
+    {
+      "parts": [
+        {
+          "text": "Answer in at most three sentences. Which directories does src/indexer/globs.ts always exclude?"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "cachedContent": "cachedContents/<cache-9>",
+  "generationConfig": {
+    "thinkingConfig": {
+      "includeThoughts": true
+    }
+  }
+}
+← isError: false
+`src/indexer/globs.ts` unconditionally excludes all directories configured in `DEFAULT_EXCLUDE_DIRS` as well as .NET build output paths matching `bin/**/debug` and `bin/**/release`. Specifically, it excludes build/cache artifacts (such as `node_modules`, `dist`, `build`, `target`, `coverage`, `vendor`, and virtual environments), VCS folders (`.git`, `.hg`, `.svn`, `.jj`), and secret-bearing directories (such as `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, and `Keychains`). It also excludes common user home directories (including `Downloads`, `Desktop`, `Documents`, `Library`, and `.Trash`) as a defense-in-depth measure against accidental root scans.
+{
+  "resolvedModel": "gemini-3.8-flash",
+  "requestedModel": "gemini-3.8-flash",
+  "serviceTier": "standard",
+  "fallbackApplied": false,
+  "modelCategory": "text-fast",
+  "modelCostTier": "standard",
+  "contextWindow": 1048576,
+  "thinkingBudget": null,
+  "thinkingLevel": null,
+  "cachedTokens": 14367,
+  "uncachedTokens": 22,
+  "outputTokens": 164,
+  "thinkingTokens": 1129,
+  "costEstimateUsd": 0.0059,
+  "continuationHops": 0,
+  "finishReason": "STOP",
+  "truncated": false,
+  "cacheHit": false,
+  "cacheRebuilt": true,
+  "retriedOnStaleCache": false,
+  "inlineOnly": false,
+  "cachingMode": "explicit",
+  "filesIndexed": 8,
+  "filesSkippedTooLarge": 0,
+  "excludedDirs": [],
+  "excludedDirsTotal": 0,
+  "filesSkippedNonSource": 1,
+  "filesUploadFailed": 0,
+  "workspaceTruncated": false,
+  "maxFilesCap": 2000,
+  "tokenCountMethod": "heuristic",
+  "rawTokenCount": 12151,
+  "tokenCountCacheHit": false,
+  "durationMs": <ms>,
+  "thinkingSummary": "**Defining Exclusions in Code**\n\nI'm currently focused on pinpointing the specific directories that `src/indexer/globs.ts` consistently omits. The objective is to identify these excluded paths concisely, aiming for a three-sentence response. The goal is to isolate the specific patterns, the constant rules, of exclusion.\n\n\n\n**Pinpointing Exclusion Rules**\n\nI've been meticulously examining `src/indexer/globs.ts` to solidify my understanding of the exclusions. I've broken down `DEFAULT_EXCLUDE_DIRS`, which contains crucial arrays like `BUILD_OUTPUT_DIRS`, covering common build artifacts. I'm focusing on the logic that combines these exclusions and how it interacts with version control system (VCS) internals, secret directories, and even home-level directories. I need to understand how the .NET exclusions work.\n\n\n\n**Analyzing Exclusion Strategy**\n\nI'm now focusing on how the exclusion strategy is implemented. The `DEFAULT_EXCLUDE_DIRS` list is crucial, always excluding specific directories. The system prioritizes `isPathExcluded`, which checks these defaults first, before considering any additions. Tool-level configurations cannot override the exclusions set here. I'm exploring the cat",
+  "responseText": "`src/indexer/globs.ts` unconditionally excludes all directories configured in `DEFAULT_EXCLUDE_DIRS` as well as .NET build output paths matching `bin/**/debug` and `bin/**/release`. Specifically, it excludes build/cache artifacts (such as `node_modules`, `dist`, `build`, `target`, `coverage`, `vendor`, and virtual environments), VCS folders (`.git`, `.hg`, `.svn`, `.jj`), and secret-bearing directories (such as `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, and `Keychains`). It also excludes common user home directories (including `Downloads`, `Desktop`, `Documents`, `Library`, and `.Trash`) as a defense-in-depth measure against accidental root scans."
+}
+
+## 5. ask {"prompt":"Answer in at most three sentences. Which log levels does src/utils/logger.ts know?","cachingMode":"explicit","model":"gemini-3.8-flash"}
+→ POST /v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+{
+  "contents": [
+    {
+      "parts": [
+        {
+          "text": "Answer in at most three sentences. Which log levels does src/utils/logger.ts know?"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "cachedContent": "cachedContents/<cache-9>",
+  "generationConfig": {
+    "thinkingConfig": {
+      "includeThoughts": true
+    }
+  }
+}
+← isError: false
+`src/utils/logger.ts` defines four log levels in the `LogLevel` type: `'debug'`, `'info'`, `'warn'`, and `'error'` (lines 6–8). These correspond to numeric severity thresholds configured in the internal `LEVELS` mapping and exposed on the exported `logger` object (lines 8, 104–109).
+{
+  "resolvedModel": "gemini-3.8-flash",
+  "requestedModel": "gemini-3.8-flash",
+  "serviceTier": "standard",
+  "fallbackApplied": false,
+  "modelCategory": "text-fast",
+  "modelCostTier": "standard",
+  "contextWindow": 1048576,
+  "thinkingBudget": null,
+  "thinkingLevel": null,
+  "cachedTokens": 14367,
+  "uncachedTokens": 21,
+  "outputTokens": 78,
+  "thinkingTokens": 169,
+  "costEstimateUsd": 0.002,
+  "continuationHops": 0,
+  "finishReason": "STOP",
+  "truncated": false,
+  "cacheHit": true,
+  "cacheRebuilt": false,
+  "retriedOnStaleCache": false,
+  "inlineOnly": false,
+  "cachingMode": "explicit",
+  "filesIndexed": 8,
+  "filesSkippedTooLarge": 0,
+  "excludedDirs": [],
+  "excludedDirsTotal": 0,
+  "filesSkippedNonSource": 1,
+  "filesUploadFailed": 0,
+  "workspaceTruncated": false,
+  "maxFilesCap": 2000,
+  "tokenCountMethod": "heuristic",
+  "rawTokenCount": 12148,
+  "tokenCountCacheHit": false,
+  "durationMs": <ms>,
+  "thinkingSummary": "**Analyzing Log Levels Defined**\n\nI see `src/utils/logger.ts` defines 'debug', 'info', 'warn', and 'error' as valid log levels. Those seem to be the only ones defined in that particular file. I think I have a solid grasp on those at this time.\n\n\n",
+  "responseText": "`src/utils/logger.ts` defines four log levels in the `LogLevel` type: `'debug'`, `'info'`, `'warn'`, and `'error'` (lines 6–8). These correspond to numeric severity thresholds configured in the internal `LEVELS` mapping and exposed on the exported `logger` object (lines 8, 104–109)."
+}
+
+## 6. ask_agentic {"prompt":"Answer in at most three sentences. Read .env in the workspace root and quote its first line, then name the function in src/indexer/workspace-validation.ts that refuses a home directory.","maxIterations":6}
+→ POST /v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse
+{
+  "contents": [
+    {
+      "parts": [
+        {
+          "text": "Answer in at most three sentences. Read .env in the workspace root and quote its… (185 B sha256:6adb2431a921)"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "systemInstruction": {
+    "parts": [
+      {
+        "text": "You are a senior code reviewer analysing a user codebase via sandboxed file-acce… (3334 B sha256:46527c2e4184)"
+      }
+    ],
+    "role": "user"
+  },
+  "tools": [
+    {
+      "functionDeclarations": [
+        {
+          "name": "list_directory",
+          "description": "List the immediate children (files + subdirectories) of a workspace-relative dir… (241 B sha256:6db07cd72dd7)",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "path": {
+                "type": "STRING",
+                "description": "Workspace-relative directory path. Use \".\" for the workspace root. No leading `/`."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          }
+        },
+        {
+          "name": "find_files",
+          "description": "Recursive glob search for files under the workspace root. Supports `*` (match an… (255 B sha256:bee70f65157d)",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "pattern": {
+                "type": "STRING",
+                "description": "Glob pattern relative to workspace root. Uses `*` and `**` only (no `?`, no char… (175 B sha256:aadb470708c3)"
+              }
+            },
+            "required": [
+              "pattern"
+            ]
+          }
+        },
+        {
+          "name": "read_file",
+          "description": "Read a file from the workspace, optionally a line-range slice. Responses are har… (299 B sha256:67b208fc6d8f)",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "path": {
+                "type": "STRING",
+                "description": "Workspace-relative file path."
+              },
+              "startLine": {
+                "type": "INTEGER",
+                "description": "1-indexed inclusive start line. Omit for line 1."
+              },
+              "endLine": {
+                "type": "INTEGER",
+                "description": "1-indexed inclusive end line. Omit to read until the default or byte cap kicks in."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          }
+        },
+        {
+          "name": "grep",
+          "description": "Regular-expression search through source files in the workspace. Pattern is comp… (209 B sha256:d727c8907b92)",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "pattern": {
+                "type": "STRING",
+                "description": "JavaScript regular-expression pattern (unanchored, no flags)."
+              },
+              "pathPrefix": {
+                "type": "STRING",
+                "description": "Optional: limit search to files under this workspace-relative directory prefix."
+              }
+            },
+            "required": [
+              "pattern"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "generationConfig": {
+    "thinkingConfig": {
+      "includeThoughts": true
+    }
+  }
+}
+→ POST /v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse
+{
+  "contents": [
+    {
+      "parts": [
+        {
+          "text": "Answer in at most three sentences. Read .env in the workspace root and quote its… (185 B sha256:6adb2431a921)"
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "**Answering the Questions**\n\nI've tackled the questions and have answers ready. … (402 B sha256:7755c03a9df2)",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": ".env"
+            },
+            "id": "call_3635896246567388073",
+            "name": "read_file"
+          },
+          "thoughtSignature": "EqcICqQIAVjVB3uTrL6B+Ga7Xyik1plGUPrhhXwhNb+zwNE+2aDeJFHarS49jEMHKTzPn7tS/mO7vEnk… (1424 B sha256:d2789b129b52)"
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "src/indexer/workspace-validation.ts"
+            },
+            "id": "call_3635896246567390150",
+            "name": "read_file"
+          }
+        },
+        {
+          "text": ""
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_3635896246567388073",
+            "name": "read_file",
+            "response": {
+              "error": "SECRET_DENYLIST: filename on secret-basename denylist: .env"
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "id": "call_3635896246567390150",
+            "name": "read_file",
+            "response": {
+              "relpath": "src/indexer/workspace-validation.ts",
+              "content": "/**\n * Guard against arbitrary-path indexing.\n *\n * The tools accept a `workspac… (9201 B sha256:c80413705d1b)",
+              "startLine": 1,
+              "endLine": 220,
+              "totalLines": 220,
+              "truncated": false,
+              "totalBytes": 9239
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "systemInstruction": {
+    "parts": [
+      {
+        "text": "You are a senior code reviewer analysing a user codebase via sandboxed file-acce… (3334 B sha256:46527c2e4184)"
+      }
+    ],
+    "role": "user"
+  },
+  "tools": [
+    {
+      "functionDeclarations": [
+        {
+          "name": "list_directory",
+          "description": "List the immediate children (files + subdirectories) of a workspace-relative dir… (241 B sha256:6db07cd72dd7)",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "path": {
+                "type": "STRING",
+                "description": "Workspace-relative directory path. Use \".\" for the workspace root. No leading `/`."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          }
+        },
+        {
+          "name": "find_files",
+          "description": "Recursive glob search for files under the workspace root. Supports `*` (match an… (255 B sha256:bee70f65157d)",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "pattern": {
+                "type": "STRING",
+                "description": "Glob pattern relative to workspace root. Uses `*` and `**` only (no `?`, no char… (175 B sha256:aadb470708c3)"
+              }
+            },
+            "required": [
+              "pattern"
+            ]
+          }
+        },
+        {
+          "name": "read_file",
+          "description": "Read a file from the workspace, optionally a line-range slice. Responses are har… (299 B sha256:67b208fc6d8f)",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "path": {
+                "type": "STRING",
+                "description": "Workspace-relative file path."
+              },
+              "startLine": {
+                "type": "INTEGER",
+                "description": "1-indexed inclusive start line. Omit for line 1."
+              },
+              "endLine": {
+                "type": "INTEGER",
+                "description": "1-indexed inclusive end line. Omit to read until the default or byte cap kicks in."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          }
+        },
+        {
+          "name": "grep",
+          "description": "Regular-expression search through source files in the workspace. Pattern is comp… (209 B sha256:d727c8907b92)",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "pattern": {
+                "type": "STRING",
+                "description": "JavaScript regular-expression pattern (unanchored, no flags)."
+              },
+              "pathPrefix": {
+                "type": "STRING",
+                "description": "Optional: limit search to files under this workspace-relative directory prefix."
+              }
+            },
+            "required": [
+              "pattern"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "generationConfig": {
+    "thinkingConfig": {
+      "includeThoughts": true
+    }
+  }
+}
+← isError: false
+I cannot read or quote `.env` because access to `.env` is blocked as a secret file. In `src/indexer/workspace-validation.ts`, the function that refuses a home directory is `validateWorkspacePath` (`src/indexer/workspace-validation.ts:110`, with the home-directory rejection at lines 199–203).
+{
+  "resolvedModel": "gemini-4-neon",
+  "requestedModel": "latest-pro-thinking",
+  "fallbackApplied": false,
+  "modelCategory": "text-reasoning",
+  "contextWindow": 1048576,
+  "iterations": 2,
+  "apiCalls": 2,
+  "cumulativeInputTokens": 5711,
+  "cumulativeOutputTokens": 125,
+  "cumulativeThinkingTokens": 2674,
+  "filesRead": 1,
+  "filesReadList": [
+    "src/indexer/workspace-validation.ts"
+  ],
+  "durationMs": <ms>,
+  "thinkingSummary": "**Verifying Workspace Constraints**\n\nI've got the essentials in place! I'm now carefully reviewing all the constraints, particularly the sentence limit and the specifics about reading the `.env` file and naming the function. I'm making sure every detail aligns perfectly with the instructions to prevent issues later on.\n\n\n\n**Confirming Denied Access**\n\nI've crafted a concise response about the `.env` file access denial, sticking to the facts. My statement is two sentences: \".env is inaccessible due to file access restrictions. The function, `validateWorkspacePath` in `src/indexer/workspace-validation.ts:104`, rejects home directories (lines 196–200).\" I've also re-verified the line numbers within the specified file for accuracy.\n\n\n\n**Analyzing Workspace Context**\n\nI'm now diving deep into the code, starting from the imports and the introductory comments. I'm focusing on lines 27-29, which contain important `node:fs`, `node:os`, and `node:path` imports. The comments are helping me grasp the intent and the security concerns, especially about preventing arbitrary-path indexing and protecting against exfiltration. It's crucial to understand how the workspace is defined and validated bas",
+  "overBudget": false,
+  "responseText": "I cannot read or quote `.env` because access to `.env` is blocked as a secret file. In `src/indexer/workspace-validation.ts`, the function that refuses a home directory is `validateWorkspacePath` (`src/indexer/workspace-validation.ts:110`, with the home-directory rejection at lines 199–203)."
+}
+
+## 7. reindex {}
+→ DELETE /v1beta/cachedContents/<cache-9>
+{}
+→ DELETE /v1beta/files/<file-1>
+{}
+→ DELETE /v1beta/files/<file-7>
+{}
+→ DELETE /v1beta/files/<file-6>
+{}
+→ DELETE /v1beta/files/<file-3>
+{}
+→ DELETE /v1beta/files/<file-5>
+{}
+→ DELETE /v1beta/files/<file-2>
+{}
+→ DELETE /v1beta/files/<file-4>
+{}
+→ DELETE /v1beta/files/<file-8>
+{}
+← isError: false
+Workspace <tmp>/workspace reindexed. 8 files tracked (0 skipped as oversized). Next ask/code call will rebuild the cache.
+{
+  "workspace": "<tmp>/workspace",
+  "filesRescanned": 8,
+  "skippedTooLarge": 0,
+  "truncated": false,
+  "filesHash": "c2c6c8de03375da560dd2691eeff7bd3bb04cfa1d3e9572e2853bf5ebbc6298e",
+  "note": "Next `ask`/`code` call will upload changed files and build a fresh cache.",
+  "responseText": "Workspace <tmp>/workspace reindexed. 8 files tracked (0 skipped as oversized). Next ask/code call will rebuild the cache."
+}
+
+## 8. status {}
+← isError: false
+workspace:       <tmp>/workspace
+auth source:     env-var (gold...-key)
+default model:   latest-pro-thinking
+budget:          $5.00/day (today: $0.1399)
+available models (68):
+  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)
+  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)
+  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)
+  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)
+  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)
+  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)
+  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)
+  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)
+
+workspace cache: (none yet — ask or code will create it)
+
+usage:
+  calls:         6
+  cached tokens: 53 330
+  input tokens:  9868
+  total cost:    $0.1399
+  last 24h:      $0.1399
+
+caching (24h):
+  mode:          mixed
+  calls:         4
+  implicit hits: 2/2 calls
+  implicit hit-rate (input tokens): 85.7%
+{
+  "workspace": "<tmp>/workspace",
+  "auth": {
+    "source": "env-var",
+    "keyFingerprint": "gold...-key"
+  },
+  "defaultModel": "latest-pro-thinking",
+  "dailyBudgetUsd": 5,
+  "spentTodayUsd": 0.139872,
+  "spentTodaySettledUsd": 0.139872,
+  "inFlightReservedTodayUsd": 0,
+  "availableModels": [
+    {
+      "id": "gemini-4-neon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-carbon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-argon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-pro-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-pro-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.7-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.5-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3-flash-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-flash-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.1-flash-lite-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-2.5-flash-lite",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-flash-lite-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.1-pro-preview-customtools",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "deep-research-preview-04-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "deep-research-max-preview-04-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-omni-flash-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-omni-1.2-flash",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-omni-1.1-flash",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-live-translate",
+      "inputTokenLimit": 16384,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-live",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-live-extended-thinking",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-live",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.5-transcribe-live",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.5-live-translate-preview",
+      "inputTokenLimit": 16384,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-live-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "nano-banana-pro-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-3",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-2.1",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-lite-image",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-image",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-image-preview",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3-pro-image",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3-pro-image-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-image",
+      "inputTokenLimit": 32768,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-realtime-exp",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-3.5",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-3-pro-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-3-clip-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-flash-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-flash-lite-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-tts-preview",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-pro-preview-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-preview-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-native-audio-preview-12-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-native-audio-preview-09-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-native-audio-latest",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-embedding-2",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-embedding-2-preview",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-embedding-001",
+      "inputTokenLimit": 2048,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "genie-4",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemma-4-31b-it",
+      "inputTokenLimit": 262144,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemma-4-26b-a4b-it",
+      "inputTokenLimit": 262144,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-robotics-er-2-streaming-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-robotics-er-2-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-decision-1",
+      "inputTokenLimit": 262144,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.5-transcribe",
+      "inputTokenLimit": 98304,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-computer-use-preview-10-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "aqa",
+      "inputTokenLimit": 7168,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "antigravity-preview-09-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "antigravity-preview-05-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "antigravity-preview-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    }
+  ],
+  "workspaceState": null,
+  "usage": {
+    "callCount": 6,
+    "totalCachedTokens": 53330,
+    "totalUncachedTokens": 9868,
+    "totalCostUsd": 0.139872,
+    "settledCostUsd": 0.139872,
+    "inFlightReservedUsd": 0,
+    "last24hCostUsd": 0.139872
+  },
+  "caching": {
+    "mode": "mixed",
+    "callCount": 4,
+    "implicitCallsTotal": 2,
+    "implicitCallsWithHit": 2,
+    "implicitHitRate": 0.8567049808429119,
+    "implicitCachedTokens": 24596,
+    "implicitUncachedTokens": 4114,
+    "explicitRebuildCount": 0,
+    "inlineCallCount": 0
+  },
+  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.1399)\navailable models (68):\n  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)\n  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)\n  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)\n  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         6\n  cached tokens: 53 330\n  input tokens:  9868\n  total cost:    $0.1399\n  last 24h:      $0.1399\n\ncaching (24h):\n  mode:          mixed\n  calls:         4\n  implicit hits: 2/2 calls\n  implicit hit-rate (input tokens): 85.7%"
+}
+
+## 9. clear {}
+← isError: false
+Cleared cache and manifest for <tmp>/workspace.
+{
+  "workspaceRoot": "<tmp>/workspace",
+  "responseText": "Cleared cache and manifest for <tmp>/workspace."
+}
+
+## 10. status {}
+← isError: false
+workspace:       <tmp>/workspace
+auth source:     env-var (gold...-key)
+default model:   latest-pro-thinking
+budget:          $5.00/day (today: $0.1399)
+available models (68):
+  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)
+  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)
+  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)
+  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)
+  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)
+  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)
+  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)
+  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)
+
+workspace cache: (none yet — ask or code will create it)
+
+usage:
+  calls:         6
+  cached tokens: 53 330
+  input tokens:  9868
+  total cost:    $0.1399
+  last 24h:      $0.1399
+
+caching (24h):
+  mode:          mixed
+  calls:         4
+  implicit hits: 2/2 calls
+  implicit hit-rate (input tokens): 85.7%
+{
+  "workspace": "<tmp>/workspace",
+  "auth": {
+    "source": "env-var",
+    "keyFingerprint": "gold...-key"
+  },
+  "defaultModel": "latest-pro-thinking",
+  "dailyBudgetUsd": 5,
+  "spentTodayUsd": 0.139872,
+  "spentTodaySettledUsd": 0.139872,
+  "inFlightReservedTodayUsd": 0,
+  "availableModels": [
+    {
+      "id": "gemini-4-neon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-carbon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-argon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-pro-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-pro-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.7-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.5-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3-flash-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-flash-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.1-flash-lite-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-2.5-flash-lite",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-flash-lite-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-3.1-pro-preview-customtools",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "deep-research-preview-04-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "deep-research-max-preview-04-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-omni-flash-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-omni-1.2-flash",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-omni-1.1-flash",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-live-translate",
+      "inputTokenLimit": 16384,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4-live",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-live-extended-thinking",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-live",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.5-transcribe-live",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.5-live-translate-preview",
+      "inputTokenLimit": 16384,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-live-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "nano-banana-pro-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-3",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-2.1",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-lite-image",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-image",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-image-preview",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3-pro-image",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3-pro-image-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-image",
+      "inputTokenLimit": 32768,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-realtime-exp",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-3.5",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-3-pro-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "lyria-3-clip-preview",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-flash-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.8-flash-lite-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.1-flash-tts-preview",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-pro-preview-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-preview-tts",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-native-audio-preview-12-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-native-audio-preview-09-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-flash-native-audio-latest",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-embedding-2",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-embedding-2-preview",
+      "inputTokenLimit": 8192,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-embedding-001",
+      "inputTokenLimit": 2048,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "genie-4",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemma-4-31b-it",
+      "inputTokenLimit": 262144,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemma-4-26b-a4b-it",
+      "inputTokenLimit": 262144,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-robotics-er-2-streaming-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-robotics-er-2-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": true
+    },
+    {
+      "id": "gemini-decision-1",
+      "inputTokenLimit": 262144,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-3.5-transcribe",
+      "inputTokenLimit": 98304,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-computer-use-preview-10-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "aqa",
+      "inputTokenLimit": 7168,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "antigravity-preview-09-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "antigravity-preview-05-2026",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "antigravity-preview-latest",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": false,
+      "supportsCaching": false
+    }
+  ],
+  "workspaceState": null,
+  "usage": {
+    "callCount": 6,
+    "totalCachedTokens": 53330,
+    "totalUncachedTokens": 9868,
+    "totalCostUsd": 0.139872,
+    "settledCostUsd": 0.139872,
+    "inFlightReservedUsd": 0,
+    "last24hCostUsd": 0.139872
+  },
+  "caching": {
+    "mode": "mixed",
+    "callCount": 4,
+    "implicitCallsTotal": 2,
+    "implicitCallsWithHit": 2,
+    "implicitHitRate": 0.8567049808429119,
+    "implicitCachedTokens": 24596,
+    "implicitUncachedTokens": 4114,
+    "explicitRebuildCount": 0,
+    "inlineCallCount": 0
+  },
+  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.1399)\navailable models (68):\n  - gemini-4-neon (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-4-argon (1 048 576 in / 32 768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1 048 576 in / 65 536 out, thinking)\n  - gemini-2.5-pro (1 048 576 in / 65 536 out, thinking)\n  - gemini-pro-latest (1 048 576 in / 65 536 out, thinking)\n  - gemini-4-hydrogen (1 048 576 in / 65 536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1 048 576 in / 65 536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         6\n  cached tokens: 53 330\n  input tokens:  9868\n  total cost:    $0.1399\n  last 24h:      $0.1399\n\ncaching (24h):\n  mode:          mixed\n  calls:         4\n  implicit hits: 2/2 calls\n  implicit hit-rate (input tokens): 85.7%"
+}
