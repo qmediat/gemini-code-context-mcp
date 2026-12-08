@@ -6,6 +6,28 @@ Entries marked **WATCH** are not actively painful today but would become so unde
 
 ---
 
+## Gemini 4 Neon at `XHIGH`: a long decode's continuation request ended with `terminated` **WATCH**
+
+**Source:** 2026-12-08 measurement, two `ask` calls on `gemini-4-neon` with `thinkingLevel: 'XHIGH'` and
+`maxOutputTokens: 262144` on a 68,839-token prompt.
+
+**Status:** Open; the cause is not established.
+
+**What is the issue?** In both calls the first request spent its whole 65,536 output tokens thinking and stopped for a
+continuation (`continuationHops: 1`); the continuation request then failed with the transport's `terminated`
+(`errorCode: NETWORK_ERROR`, `retryable: false`) after 1,621 and 1,637 s in all, billed by the estimate at 1.19 USD
+each, with no answer. The same prompt answered at `HIGH` in one request (43,886 thinking tokens, 284 s), and on
+`gemini-4-hydrogen` at `XHIGH` with one continuation in 333–354 s. Neon decodes at about 120 tokens a second against
+Hydrogen's 215 (streamed, `HIGH`, the same task), so a Neon request runs about twice as long.
+
+**What to do meanwhile:** on Neon prefer `HIGH`, or a `thinkingLevel` that fits one request; a long decode at `XHIGH`
+on a large prompt is not measured to finish.
+
+**When to revisit:** a Neon long decode that answers, or the transport's cause found (a stream idle past undici's
+300 s body timeout, or a limit on Google's side).
+
+---
+
 ## Reviewer / code-review workflows broken without client-side TPM throttle + wire-format fix
 
 **Source:** 2026-04-20 session — PR #17 three-way code review aborted three times on Gemini-side 429s plus missing `content[0].text` in sub-agent tool results.
