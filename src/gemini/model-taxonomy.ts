@@ -168,7 +168,11 @@ const CATEGORY_RULES: readonly CategoryRule[] = [
   // specific tier wins. A codename this list does not name stays `unknown`.
   // A bare codename id or its `-preview` twin only: `gemini-4-carbon-computer-use-preview` is another product
   // and stays `unknown` until a rule names it.
-  { pattern: codenameId(['argon', 'carbon', 'neon']), category: 'text-reasoning', costTier: 'premium' },
+  {
+    pattern: codenameId(['argon', 'carbon', 'neon']),
+    category: 'text-reasoning',
+    costTier: 'premium',
+  },
   { pattern: codenameId(['hydrogen']), category: 'text-fast', costTier: 'standard' },
   // Pro (reasoning / premium tier). Only reaches here if no specialisation
   // above claimed the model. The `^gemini-pro` rule previously at the end
