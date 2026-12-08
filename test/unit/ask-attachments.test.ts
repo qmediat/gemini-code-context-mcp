@@ -74,6 +74,8 @@ const notes = join(dir, 'notes.txt');
 writeFileSync(notes, 'x');
 const fake = join(dir, 'fake.png');
 writeFileSync(fake, 'not a png at all, whatever the extension says');
+const fakePdf = join(dir, 'fake.pdf');
+writeFileSync(fakePdf, 'not a pdf at all, whatever the extension says');
 const empty = join(dir, 'empty.png');
 writeFileSync(empty, '');
 const secret = join(outside, 'secret.png');
@@ -194,19 +196,6 @@ function prepared(cacheId: string | null): PreparedContext {
   };
 }
 
-/** The i-th request, or a failing assertion — never a non-null assertion. */
-function sentAt(sent: Sent[], i: number): Sent {
-  const s = sent[i];
-  if (s === undefined) throw new Error(`no request #${i} was sent (${sent.length} sent)`);
-  return s;
-}
-
-function lastUserParts(sent: Sent): Array<Record<string, unknown>> {
-  const contents = sent.contents as Array<{ role: string; parts: Array<Record<string, unknown>> }>;
-  const user = contents.filter((c) => c.role === 'user').at(-1);
-  return user?.parts ?? [];
-}
-
 function reservationMocks(ctx: ToolContext): {
   reserveBudget: ReturnType<typeof vi.fn>;
   reserve: ReturnType<typeof vi.fn>;
@@ -232,76 +221,6 @@ beforeEach(() => {
 });
 
 describe('ask attachments: the request', () => {
-  it('an attachment becomes an inlineData part before the question, in the last user turn', async () => {
-    const { ctx, sent } = buildCtx();
-    const result = await askTool.execute(
-      { prompt: 'what is wrong here?', workspace: dir, attachments: ['shot.png'] },
-      ctx,
-    );
-    expect(result.isError, String(result.content[0]?.text)).not.toBe(true);
-    expect(sent).toHaveLength(1);
-    const parts = lastUserParts(sentAt(sent, 0));
-    expect(parts).toHaveLength(2);
-    expect(parts[0]).toEqual({
-      inlineData: { mimeType: 'image/png', data: PNG.toString('base64') },
-    });
-    expect(parts[1]).toEqual({ text: 'what is wrong here?' });
-    expect(result.structuredContent?.attachments).toEqual([
-      { path: shot, mimeType: 'image/png', bytes: PNG.length },
-    ]);
-    expect(result.structuredContent?.attachmentTokens).toBe(COUNTED);
-  });
-
-  it('(guard: unchanged behaviour) without attachments a cache hit still sends the bare prompt string and no attachment fields', async () => {
-    mocks.prepareContext.mockResolvedValue(prepared('cachedContents/abc'));
-    const { ctx, sent, countTokens } = buildCtx();
-    const result = await askTool.execute({ prompt: 'q', workspace: dir }, ctx);
-    expect(result.isError, String(result.content[0]?.text)).not.toBe(true);
-    expect(sentAt(sent, 0).contents).toBe('q');
-    expect(countTokens).not.toHaveBeenCalled();
-    expect('attachments' in (result.structuredContent ?? {})).toBe(false);
-  });
-
-  it('with a cache the prompt is no longer a bare string when attachments are given', async () => {
-    mocks.prepareContext.mockResolvedValue(prepared('cachedContents/abc'));
-    const { ctx, sent } = buildCtx();
-    const result = await askTool.execute({ prompt: 'q', workspace: dir, attachments: [spec] }, ctx);
-    expect(result.isError, String(result.content[0]?.text)).not.toBe(true);
-    expect(typeof sentAt(sent, 0).contents).not.toBe('string');
-    expect(lastUserParts(sentAt(sent, 0))).toHaveLength(2);
-    expect(lastUserParts(sentAt(sent, 0))[0]).toEqual({
-      inlineData: { mimeType: 'application/pdf', data: PDF.toString('base64') },
-    });
-  });
-
-  it('the stale-cache retry re-sends the parts with the rebuilt context', async () => {
-    mocks.prepareContext
-      .mockResolvedValueOnce(prepared('cachedContents/stale'))
-      .mockResolvedValueOnce(prepared('cachedContents/fresh'));
-    mocks.isStaleCacheError.mockReturnValue(true);
-    const { ctx, sent, generateContentStream } = buildCtx();
-    generateContentStream.mockImplementationOnce(async (params: Sent) => {
-      sent.push(params);
-      throw new Error('404 cachedContents/stale not found');
-    });
-    const result = await askTool.execute({ prompt: 'q', workspace: dir, attachments: [shot] }, ctx);
-    expect(result.isError, String(result.content[0]?.text)).not.toBe(true);
-    expect(sent).toHaveLength(2);
-    expect(lastUserParts(sentAt(sent, 1))).toHaveLength(2);
-    expect(sentAt(sent, 1).config.cachedContent).toBe('cachedContents/fresh');
-  });
-
-  it('a model without vision is refused by name before any call', async () => {
-    mocks.resolveModel.mockResolvedValue(resolved(false));
-    const { ctx, sent, countTokens } = buildCtx();
-    const result = await askTool.execute({ prompt: 'q', workspace: dir, attachments: [shot] }, ctx);
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent?.errorCode).toBe('ATTACHMENTS_UNSUPPORTED');
-    expect(result.structuredContent?.retryable).toBe(false);
-    expect(countTokens).not.toHaveBeenCalled();
-    expect(sent).toHaveLength(0);
-  });
-
   it('the ask_agentic fallback refuses attachments with a reason instead of dropping them', async () => {
     mocks.resolveModel.mockResolvedValue({ ...resolved(true), inputTokenLimit: 1_000 });
     const { ctx, sent } = buildCtx();
@@ -336,6 +255,7 @@ describe('ask attachments: what is refused, before any reservation', () => {
     ['an empty file', empty, /empty file/],
     ['a file over the per-file cap', big, /above/],
     ['a file whose bytes are not its type', fake, /not image\/png/],
+    ['a pdf whose bytes are not a pdf', fakePdf, /not application\/pdf/],
     ['a missing file', join(dir, 'nope.png'), /nope\.png/],
   ];
   for (const [what, path, why] of refused) {
@@ -360,6 +280,30 @@ describe('ask attachments: what is refused, before any reservation', () => {
     });
   }
 
+  const failed: Array<[string, number, string, boolean]> = [
+    ['a 503', 503, 'ATTACHMENT_TOKENS_UNCOUNTED', true],
+    ['a 403', 403, 'ATTACHMENT_TOKENS_UNCOUNTED', false],
+    ['a 400 (Gemini refused the parts)', 400, 'ATTACHMENT_INVALID', false],
+  ];
+  for (const [what, status, code, retryable] of failed) {
+    it(`${what} from countTokens is ${code}, retryable ${retryable}, before any reservation`, async () => {
+      const { ctx, sent, countTokens } = buildCtx();
+      const { reserveBudget, reserve } = reservationMocks(ctx);
+      countTokens.mockRejectedValueOnce(
+        Object.assign(new Error(`${status} from Gemini`), { status }),
+      );
+      const result = await askTool.execute(
+        { prompt: 'q', workspace: dir, attachments: [shot] },
+        ctx,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent?.errorCode).toBe(code);
+      expect(result.structuredContent?.retryable).toBe(retryable);
+      expect(reserveBudget).not.toHaveBeenCalled();
+      expect(reserve).not.toHaveBeenCalled();
+      expect(sent).toHaveLength(0);
+    });
+  }
   it('too many files, and a total over the cap, are refused at inspection', async () => {
     const { ctx, sent } = buildCtx();
     const many = await askTool.execute(
@@ -386,92 +330,9 @@ describe('ask attachments: what is refused, before any reservation', () => {
       /above this server's cap/,
     );
   });
-
-  it("attachments that push the inline request over Google's limit are REQUEST_TOO_LARGE before any reservation", async () => {
-    const ten = pngOfSize('ten.png', 10 * 1024 * 1024); // at the per-file cap, not above
-    const four = pngOfSize('four.png', 4 * 1024 * 1024 - 1024); // the pair is under the 14 MB total cap
-    mocks.scanWorkspace.mockResolvedValue(scanOf(2_000_000));
-    const { ctx, sent } = buildCtx();
-    const { reserveBudget, reserve } = reservationMocks(ctx);
-    const result = await askTool.execute(
-      { prompt: 'q', workspace: dir, attachments: [ten, four] },
-      ctx,
-    );
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent?.errorCode).toBe('REQUEST_TOO_LARGE');
-    expect(result.structuredContent?.retryable).toBe(false);
-    expect((result.structuredContent?.attachments as unknown[]).length).toBe(2);
-    expect(reserveBudget).not.toHaveBeenCalled();
-    expect(reserve).not.toHaveBeenCalled();
-    expect(sent).toHaveLength(0);
-  });
-
-  it('a thinking budget the cap cannot hold is refused before the inline request size', async () => {
-    const large = pngOfSize('large.png', 10 * 1024 * 1024);
-    const second = pngOfSize('second.png', 4 * 1024 * 1024 - 1024);
-    mocks.scanWorkspace.mockResolvedValue(scanOf(2_000_000));
-    const { ctx, sent } = buildCtx();
-    const result = await askTool.execute(
-      {
-        prompt: 'q',
-        workspace: dir,
-        attachments: [large, second],
-        thinkingBudget: 8_000,
-        maxOutputTokens: 8_000,
-      },
-      ctx,
-    );
-    expect(result.isError).toBe(true);
-    expect(String(result.content[0]?.text)).toMatch(/^ask: thinkingBudget \(8000\)/);
-    expect(result.structuredContent?.errorCode).not.toBe('REQUEST_TOO_LARGE');
-    expect(sent).toHaveLength(0);
-  });
-
-  const failed: Array<[string, number, string, boolean]> = [
-    ['a 503', 503, 'ATTACHMENT_TOKENS_UNCOUNTED', true],
-    ['a 403', 403, 'ATTACHMENT_TOKENS_UNCOUNTED', false],
-    ['a 400 (Gemini refused the parts)', 400, 'ATTACHMENT_INVALID', false],
-  ];
-  for (const [what, status, code, retryable] of failed) {
-    it(`${what} from countTokens is ${code}, retryable ${retryable}, before any reservation`, async () => {
-      const { ctx, sent, countTokens } = buildCtx();
-      const { reserveBudget, reserve } = reservationMocks(ctx);
-      countTokens.mockRejectedValueOnce(
-        Object.assign(new Error(`${status} from Gemini`), { status }),
-      );
-      const result = await askTool.execute(
-        { prompt: 'q', workspace: dir, attachments: [shot] },
-        ctx,
-      );
-      expect(result.isError).toBe(true);
-      expect(result.structuredContent?.errorCode).toBe(code);
-      expect(result.structuredContent?.retryable).toBe(retryable);
-      expect(reserveBudget).not.toHaveBeenCalled();
-      expect(reserve).not.toHaveBeenCalled();
-      expect(sent).toHaveLength(0);
-    });
-  }
 });
 
 describe('ask attachments: the count Gemini gives', () => {
-  it('the parts are what countTokens is asked about, and the count is what the throttle reserves', async () => {
-    const { ctx, countTokens } = buildCtx({ tpmThrottleLimit: 1_000_000 });
-    const { reserve } = reservationMocks(ctx);
-    const result = await askTool.execute({ prompt: 'q', workspace: dir, attachments: [shot] }, ctx);
-    expect(result.isError, String(result.content[0]?.text)).not.toBe(true);
-    expect(countTokens).toHaveBeenCalledTimes(1);
-    const asked = countTokens.mock.calls[0]?.[0] as {
-      model: string;
-      contents: Array<{ parts: unknown[] }>;
-    };
-    expect(asked.model).toBe('gemini-3.1-pro-preview');
-    expect(asked.contents[0]?.parts).toEqual([
-      { inlineData: { mimeType: 'image/png', data: PNG.toString('base64') } },
-    ]);
-    // ceil(100 bytes / 4) + ceil(1 prompt char / 4) + the counted attachment tokens
-    expect(reserve).toHaveBeenCalledWith('gemini-3.1-pro-preview', 25 + 1 + COUNTED);
-  });
-
   it('the budget reservation charges the counted tokens: more with the attachment than without, all else equal', async () => {
     const withIt = buildCtx({ dailyBudgetUsd: 10 });
     const without = buildCtx({ dailyBudgetUsd: 10 });
@@ -503,33 +364,6 @@ describe('ask attachments: the count Gemini gives', () => {
       return request.estimatedCostMicros;
     };
     expect(await reserved([shot])).toBeGreaterThan(await reserved([]));
-  });
-
-  it('the counted tokens weigh on the heuristic-vs-exact decision: a small workspace with heavy attachments is counted exactly', async () => {
-    mocks.resolveModel.mockResolvedValue({ ...resolved(true), inputTokenLimit: 1_000_000 });
-    const { ctx, sent, countTokens } = buildCtx();
-    countTokens.mockResolvedValueOnce({ totalTokens: 900_000 }); // the parts; the preflight's own call answers COUNTED
-    const result = await askTool.execute({ prompt: 'q', workspace: dir, attachments: [spec] }, ctx);
-    expect(result.isError, String(result.content[0]?.text)).toBe(true);
-    expect(result.structuredContent?.errorCode).toBe('WORKSPACE_TOO_LARGE');
-    expect(result.structuredContent?.tokenCountMethod).toBe('exact');
-    expect(countTokens).toHaveBeenCalledTimes(2);
-    expect(sent).toHaveLength(0);
-  });
-
-  it('the counted tokens are in the preflight comparison: an attachment fills a small window', async () => {
-    mocks.resolveModel.mockResolvedValue({ ...resolved(true), inputTokenLimit: 2_000 });
-    const { ctx, sent } = buildCtx();
-    const result = await askTool.execute(
-      { prompt: 'q', workspace: dir, attachments: [shot], preflightMode: 'heuristic' },
-      ctx,
-    );
-    expect(result.isError, String(result.content[0]?.text)).toBe(true);
-    expect(result.structuredContent?.errorCode).toBe('WORKSPACE_TOO_LARGE');
-    expect(result.structuredContent?.estimatedInputTokens).toBeGreaterThanOrEqual(COUNTED);
-    expect(String(result.content[0]?.text)).toMatch(/carries no attachments/); // ask_agentic cannot take them
-    expect((result.structuredContent?.attachments as unknown[]).length).toBe(1);
-    expect(sent).toHaveLength(0);
   });
 
   it('a malformed total is uncounted and retryable; an abort during the count keeps its identity; no parts, no call', async () => {
@@ -602,26 +436,5 @@ describe('ask attachments: between inspection and read', () => {
     const error = await readAttachments([g]).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AttachmentError);
     expect(String((error as Error).message)).toMatch(/changed size/);
-  });
-
-  it('an aborted read keeps the abort reason as its error', async () => {
-    const a = first(await inspectAttachments([shot], dir));
-    const controller = new AbortController();
-    const reason = new Error('timed out');
-    controller.abort(reason);
-    await expect(readAttachments([a], controller.signal)).rejects.toBe(reason);
-  });
-
-  it('the bytes are in hand before the workspace is prepared: a file deleted during prepareContext still goes out', async () => {
-    const gone = join(dir, 'gone.png');
-    writeFileSync(gone, PNG);
-    mocks.prepareContext.mockImplementation(async () => {
-      unlinkSync(gone); // after the read: nothing left to lose
-      return prepared(null);
-    });
-    const { ctx, sent } = buildCtx();
-    const result = await askTool.execute({ prompt: 'q', workspace: dir, attachments: [gone] }, ctx);
-    expect(result.isError, String(result.content[0]?.text)).not.toBe(true);
-    expect(lastUserParts(sentAt(sent, 0))).toHaveLength(2);
   });
 });

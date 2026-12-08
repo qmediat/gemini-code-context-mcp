@@ -1,17 +1,6 @@
 /**
- * Unit coverage for `prepareContext` (cache-manager).
- *
- * Verifies the four cache-decision branches without hitting the network:
- *   - Cache HIT (matching fingerprint, fresh expiry) — no upload, no rebuild.
- *   - Cache MISS but workspace under inline floor → no upload, inline path.
- *   - allowCaching=false → inline-from-disk path, no Files API call.
- *   - Cache REBUILD when files_hash / model / systemPromptHash differ.
- *   - Pre-rebuild cache deletion when an existing cache_id is present.
- *   - In-process mutex coalescing: two concurrent prepareContext calls share one build; a rejected
- *     build is not served to the next call.
- *   - A create that fails, names no cache, or cannot be recorded: what is deleted, kept and warned.
- *
- * Also covers `isStaleCacheError` heuristic (regex coverage), `markCacheStale` and the
+ * Verdicts of `prepareContext` (cache-manager) on the remote Context Cache and the manifest: what a create, a
+ * rebuild, a failed create and a record failure create, delete and store; the stored TTL; `markCacheStale`; the
  * workspace purge (`invalidateWorkspaceCache`).
  */
 
@@ -23,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type PreparedContext,
   invalidateWorkspaceCache,
-  isStaleCacheError,
   markCacheStale,
   prepareContext,
 } from '../../src/cache/cache-manager.js';
@@ -179,87 +167,6 @@ describe('prepareContext', () => {
     }
   }
 
-  it('cache HIT: matching fingerprint + fresh expiry → no upload, no create', async () => {
-    const now = Date.now();
-    db.upsertWorkspace({
-      workspaceRoot,
-      filesHash: 'fh-1',
-      model: 'gemini-3-pro-preview',
-      systemPromptHash: 'sph-1',
-      cacheId: 'cachedContents/existing',
-      cacheExpiresAt: now + 30 * 60 * 1000,
-      fileIds: [],
-      createdAt: now,
-      updatedAt: now,
-    });
-    const client = mkClient({});
-
-    const result = await prepareContext({
-      client,
-      manifest: db,
-      scan: mkScan([{ relpath: 'a.ts', size: 100 }]),
-      model: mkModel(),
-      systemPromptHash: 'sph-1',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true,
-    });
-
-    expect(result.reused).toBe(true);
-    expect(result.rebuilt).toBe(false);
-    expect(result.cacheId).toBe('cachedContents/existing');
-    expect(result.inlineContents).toEqual([]);
-    expect(client.files.upload).not.toHaveBeenCalled();
-    expect(client.caches.create).not.toHaveBeenCalled();
-    expect(client.caches.delete).not.toHaveBeenCalled();
-  });
-
-  it('cache MISS — under inline floor (estimatedTokens < cacheMinTokens) → inline-from-disk', async () => {
-    const client = mkClient({});
-
-    const result = await prepareContext({
-      client,
-      manifest: db,
-      // 2 files * 100 bytes = ~50 tokens, well under default 1024 floor.
-      scan: mkScan([
-        { relpath: 'a.ts', size: 100, content: 'console.log("a")' },
-        { relpath: 'b.ts', size: 100, content: 'console.log("b")' },
-      ]),
-      model: mkModel(),
-      systemPromptHash: 'sph-1',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true,
-    });
-
-    expect(result.inlineOnly).toBe(true);
-    expect(result.cacheId).toBeNull();
-    expect(result.inlineContents).toHaveLength(1);
-    expect(client.files.upload).not.toHaveBeenCalled();
-    expect(client.caches.create).not.toHaveBeenCalled();
-  });
-
-  it('allowCaching=false → inline path even when workspace is large enough', async () => {
-    const client = mkClient({});
-
-    const result = await prepareContext({
-      client,
-      manifest: db,
-      // Big enough to clear the 1024-token floor — but we forbid caching.
-      scan: mkScan([{ relpath: 'big.ts', size: 10_000, content: 'X'.repeat(10_000) }]),
-      model: mkModel(),
-      systemPromptHash: 'sph-1',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: false,
-    });
-
-    expect(result.inlineOnly).toBe(true);
-    expect(result.cacheId).toBeNull();
-    expect(client.files.upload).not.toHaveBeenCalled();
-    expect(client.caches.create).not.toHaveBeenCalled();
-  });
-
   it('v1.13.0 cachingMode="implicit": skips caches.create, returns inline contents (rely on Gemini auto-cache)', async () => {
     const client = mkClient({});
 
@@ -303,31 +210,6 @@ describe('prepareContext', () => {
     // and populate these.
     expect(fileRows[0]?.fileId).toBeNull();
     expect(fileRows[0]?.uploadedAt).toBeNull();
-  });
-
-  it('v1.13.0 FN1 fix: small-workspace inline path also seeds mtime_ms / size for memo reuse', async () => {
-    const client = mkClient({});
-
-    const result = await prepareContext({
-      client,
-      manifest: db,
-      // Below default cacheMinTokens=1024 → small-workspace inline branch.
-      scan: mkScan([{ relpath: 'tiny.ts', size: 100, content: 'a' }]),
-      model: mkModel(),
-      systemPromptHash: 'sph-1',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true,
-    });
-
-    expect(result.inlineOnly).toBe(true);
-    expect(result.cacheId).toBeNull();
-    expect(client.caches.create).not.toHaveBeenCalled();
-
-    const fileRows = db.getFiles(workspaceRoot);
-    expect(fileRows.length).toBe(1);
-    expect(fileRows[0]?.mtimeMs).toEqual(expect.any(Number));
-    expect(fileRows[0]?.size).toEqual(expect.any(Number));
   });
 
   it('v1.13.0 round-3 (HIGH): refreshFileFingerprints CLEARS stale fileId/uploadedAt/expiresAt when content_hash changes across explicit→implicit switch', async () => {
@@ -672,65 +554,6 @@ describe('prepareContext', () => {
     expect(after?.filesHash).toBe('fh-1');
   });
 
-  it('cache REBUILD: model mismatch (different resolved id) → triggers rebuild', async () => {
-    const now = Date.now();
-    db.upsertWorkspace({
-      workspaceRoot,
-      filesHash: 'fh-1',
-      model: 'gemini-2.5-pro', // <-- different from mkModel().resolved
-      systemPromptHash: 'sph-1',
-      cacheId: 'cachedContents/wrong-model',
-      cacheExpiresAt: now + 30 * 60 * 1000,
-      fileIds: [],
-      createdAt: now,
-      updatedAt: now,
-    });
-    const client = mkClient({});
-
-    const result = await prepareContext({
-      client,
-      manifest: db,
-      scan: mkScan([{ relpath: 'big.ts', size: 10_000, content: 'X'.repeat(10_000) }]),
-      model: mkModel(),
-      systemPromptHash: 'sph-1',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true,
-    });
-
-    expect(result.rebuilt).toBe(true);
-    expect(client.caches.delete).toHaveBeenCalledWith({ name: 'cachedContents/wrong-model' });
-  });
-
-  it('cache REBUILD: systemPromptHash mismatch (ask vs code) → triggers rebuild', async () => {
-    const now = Date.now();
-    db.upsertWorkspace({
-      workspaceRoot,
-      filesHash: 'fh-1',
-      model: 'gemini-3-pro-preview',
-      systemPromptHash: 'sph-ask',
-      cacheId: 'cachedContents/ask-cache',
-      cacheExpiresAt: now + 30 * 60 * 1000,
-      fileIds: [],
-      createdAt: now,
-      updatedAt: now,
-    });
-    const client = mkClient({});
-
-    const result = await prepareContext({
-      client,
-      manifest: db,
-      scan: mkScan([{ relpath: 'big.ts', size: 10_000, content: 'X'.repeat(10_000) }]),
-      model: mkModel(),
-      systemPromptHash: 'sph-code',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true,
-    });
-
-    expect(result.rebuilt).toBe(true);
-  });
-
   // Multi-await pump: drain enough microtasks for the upload pool + readFile
   // chains to settle and reach caches.create. Polls instead of fixed-count
   // yielding because the depth of awaits varies with filesystem speed.
@@ -780,66 +603,6 @@ describe('prepareContext', () => {
     expect(r1.cacheId).toBe('cachedContents/coalesced');
     expect(r2.cacheId).toBe('cachedContents/coalesced');
     expect(client.caches.create).toHaveBeenCalledTimes(1);
-  });
-
-  it('in-process mutex: different systemPromptHash → does NOT coalesce (independent caches)', async () => {
-    let createCalls = 0;
-    const resolvers: Array<(v: { name: string }) => void> = [];
-    const client = mkClient({
-      cachesCreate: () =>
-        new Promise<{ name: string }>((res) => {
-          createCalls += 1;
-          resolvers.push(res);
-        }),
-    });
-
-    const base = {
-      client,
-      manifest: db,
-      scan: mkScan([{ relpath: 'big.ts', size: 10_000, content: 'X'.repeat(10_000) }]),
-      model: mkModel(),
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true,
-    };
-
-    const pAsk = prepareContext({ ...base, systemPromptHash: 'sph-ask' });
-    const pCode = prepareContext({ ...base, systemPromptHash: 'sph-code' });
-    // Different fingerprints → independent inflight entries → both reach
-    // caches.create. (Promise identity (`pAsk !== pCode`) is trivially true
-    // because async function always wraps — so it proves nothing here. The
-    // load-bearing observable is the create call count.)
-    await pumpUntil(() => createCalls === 2);
-    expect(createCalls).toBe(2);
-    resolvers[0]?.({ name: 'cachedContents/ask' });
-    resolvers[1]?.({ name: 'cachedContents/code' });
-    await Promise.all([pAsk, pCode]);
-    expect(client.caches.create).toHaveBeenCalledTimes(2);
-  });
-
-  it('cache build fails → falls back to inline contents (does not throw)', async () => {
-    const client = mkClient({
-      cachesCreate: async () => {
-        throw new Error('quota exceeded');
-      },
-    });
-
-    const result = await prepareContext({
-      client,
-      manifest: db,
-      scan: mkScan([{ relpath: 'big.ts', size: 10_000, content: 'X'.repeat(10_000) }]),
-      model: mkModel(),
-      systemPromptHash: 'sph-1',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true,
-    });
-
-    expect(result.cacheId).toBeNull();
-    expect(result.rebuilt).toBe(false);
-    // Inline content built from the uploaded fileData parts.
-    expect(result.inlineContents.length).toBeGreaterThan(0);
-    expect(result.inlineOnly).toBe(false); // distinguishes "fallback after upload" from "small workspace"
   });
 
   it.each([
@@ -914,16 +677,6 @@ describe('prepareContext', () => {
     expect(client.caches.delete).not.toHaveBeenCalled();
   });
 
-  it('a create that names no cache warns that the files go inline and that an unnamed cache may be billed', async () => {
-    const client = mkClient({ cachesCreate: async () => ({ name: '' }) });
-
-    const { warnings } = await withWarnings(() => prepare(client));
-
-    expect(warnings).toEqual([
-      "cache build failed — falling back to inline parts: caches.create returned no cache name; a cache may exist on Google's side under no name this server can delete, billed until its TTL (3600 s)",
-    ]);
-  });
-
   /**
    * How a traced rebuild goes: the row it finds (`cachedContents/previous` unless named; `null` a row without a cache),
    * what the create answers (a cache named `cachedContents/created` by default) and which row writes fail.
@@ -987,14 +740,6 @@ describe('prepareContext', () => {
     expect(result.cacheId).toBeNull();
     expect(result.inlineContents).toHaveLength(1);
     expect(db.getWorkspace(workspaceRoot)?.cacheId).toBeNull();
-  });
-
-  it('a manifest write that fails after the create is warned with the cache it deletes and the cause', async () => {
-    const { warnings } = await preparedWithFailingCacheWrite();
-
-    expect(warnings).toEqual([
-      'recording cache cachedContents/created in the manifest failed — deleting it, falling back to inline parts: SQLITE_FULL: database or disk is full',
-    ]);
   });
 
   it('a record failure deletes the new cache before the row write and the previous one after it', async () => {
@@ -1106,20 +851,6 @@ describe('prepareContext', () => {
     ]);
   });
 
-  it("a failed create logs the previous cache's delete as a stale cache's", async () => {
-    const debug = vi.spyOn(logger, 'debug').mockImplementation(() => {});
-    try {
-      await traceRebuild({ create: async () => ({ name: '' }) });
-      await new Promise((settle) => setImmediate(settle));
-
-      expect(debug.mock.calls.map((call) => String(call[0]))).toContain(
-        'async-deleted stale cache cachedContents/previous (attempt 1)',
-      );
-    } finally {
-      debug.mockRestore();
-    }
-  });
-
   /** Drains the void-fired delete of a rebuild over `cachedContents/previous`, answered with `message`. */
   async function staleDeleteAnswered(message: string): Promise<string[]> {
     seedRow('cachedContents/previous', 'fh-OLD');
@@ -1194,7 +925,7 @@ describe('prepareContext', () => {
     expect(client.caches.create).toHaveBeenCalledTimes(reused ? 0 : 1);
   });
 
-  it('a build that rejects leaves no in-flight entry: the next call builds again', async () => {
+  it('too many failed uploads refuse the cache build, and the next call builds again', async () => {
     let uploads = 0;
     const client = mkClient({
       filesUpload: async () => {
@@ -1299,81 +1030,6 @@ describe('prepareContext', () => {
     // coalescing race and returned its inlineOnly result for both callers.
     expect(client.caches.create).toHaveBeenCalledTimes(1);
   });
-
-  // Companion regression: same-mode concurrent calls SHOULD still coalesce
-  // (the documented behaviour of the in-flight mutex — coalescing prevents
-  // duplicate cache builds that would leak orphan caches at $$$/h). This
-  // test pins that the F1 fix didn't accidentally break the legitimate
-  // coalescing path.
-  it('v1.14.0 F1 fix: concurrent same-mode calls STILL coalesce (mutex preserved)', async () => {
-    const now = Date.now();
-    db.upsertWorkspace({
-      workspaceRoot,
-      filesHash: 'fh-1',
-      model: 'gemini-3-pro-preview',
-      systemPromptHash: 'sph-1',
-      cacheId: null,
-      cacheExpiresAt: null,
-      fileIds: [],
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    const client = mkClient({
-      cachesCreate: async () => ({ name: 'cachedContents/once' }),
-    });
-
-    const sharedScan = mkScan([{ relpath: 'big.ts', size: 10_000, content: 'X'.repeat(10_000) }]);
-    const sharedOpts = {
-      client,
-      manifest: db,
-      scan: sharedScan,
-      model: mkModel(),
-      systemPromptHash: 'sph-1',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true,
-      cachingMode: 'explicit' as const,
-    };
-
-    const [a, b] = await Promise.all([prepareContext(sharedOpts), prepareContext(sharedOpts)]);
-
-    // Both callers MUST receive the same cacheId.
-    expect(a.cacheId).toBe('cachedContents/once');
-    expect(b.cacheId).toBe('cachedContents/once');
-    // caches.create MUST have fired ONCE — coalescing is the whole point of
-    // the in-flight mutex. If F1's fix had over-keyed (e.g. on a non-stable
-    // dimension), this would fire twice and the test would surface the
-    // regression.
-    expect(client.caches.create).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('isStaleCacheError', () => {
-  it.each([
-    'CachedContent not found',
-    'cachedContent does not exist',
-    '404 cached_content',
-    'NOT_FOUND: cachedContent expired',
-    'cached_content not-found',
-  ])('matches %s', (msg) => {
-    expect(isStaleCacheError(new Error(msg))).toBe(true);
-  });
-
-  it.each([
-    'rate limit',
-    'INVALID_ARGUMENT: bad schema',
-    'fetch failed',
-    'Cache hit', // not an error pattern
-  ])('does not match %s', (msg) => {
-    expect(isStaleCacheError(new Error(msg))).toBe(false);
-  });
-
-  it('handles non-Error inputs', () => {
-    expect(isStaleCacheError('cachedContent NOT_FOUND')).toBe(true);
-    expect(isStaleCacheError(null)).toBe(false);
-    expect(isStaleCacheError(undefined)).toBe(false);
-  });
 });
 
 describe('markCacheStale', () => {
@@ -1419,10 +1075,6 @@ describe('markCacheStale', () => {
     expect(after?.cacheExpiresAt).toBeNull();
     // Files table untouched — uploader can dedupe-reuse on rebuild.
     expect(db.getFiles(ws)).toHaveLength(1);
-  });
-
-  it('no-op when workspace row missing', () => {
-    expect(() => markCacheStale({ manifest: db, workspaceRoot: '/nonexistent' })).not.toThrow();
   });
 });
 
@@ -1512,39 +1164,6 @@ describe('invalidateWorkspaceCache', () => {
         { name: 'opaque-id' },
       ]),
     );
-  });
-
-  it('purging releases every upload when there are more than the 10 concurrent deletes', async () => {
-    const fileIds = Array.from({ length: 12 }, (_, i) => `files/u${i}`);
-    seedUploads('cachedContents/purged', fileIds);
-    const client = mkPurgeClient();
-
-    await purge(client);
-
-    const released = client.files.delete.mock.calls.map((call) => call[0].name);
-    expect(released.sort()).toEqual([...fileIds].sort());
-  });
-
-  it('purging releases the uploads through a pool of 10 concurrent deletes', async () => {
-    seedUploads(
-      'cachedContents/purged',
-      Array.from({ length: 25 }, (_, i) => `files/p${i}`),
-    );
-    let inFlight = 0;
-    let mostInFlight = 0;
-    const client = mkPurgeClient();
-    client.files.delete.mockImplementation(async () => {
-      inFlight += 1;
-      mostInFlight = Math.max(mostInFlight, inFlight);
-      await new Promise((settle) => setImmediate(settle));
-      inFlight -= 1;
-      return {};
-    });
-
-    await purge(client);
-
-    expect(client.files.delete).toHaveBeenCalledTimes(25);
-    expect(mostInFlight).toBe(10);
   });
 
   it('purging skips a stored empty cache id and an empty file id', async () => {

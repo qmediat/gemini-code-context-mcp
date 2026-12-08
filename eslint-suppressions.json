@@ -139,47 +139,14 @@
       "count": 1
     }
   },
-  "test/integration/v1.7.0-srogi-extras.test.ts": {
-    "complexity": {
-      "count": 3
-    }
-  },
-  "test/integration/v1.7.0-streaming-srogi.test.ts": {
-    "complexity": {
-      "count": 3
-    },
-    "vitest/expect-expect": {
-      "count": 1
-    }
-  },
   "test/unit/ask-agentic.test.ts": {
     "complexity": {
-      "count": 2
-    }
-  },
-  "test/unit/gemini-retry.test.ts": {
-    "vitest/require-to-throw-message": {
-      "count": 1
-    }
-  },
-  "test/unit/models.test.ts": {
-    "vitest/require-to-throw-message": {
       "count": 1
     }
   },
   "test/unit/stream-collector.test.ts": {
     "complexity": {
       "count": 4
-    }
-  },
-  "test/unit/throttle.test.ts": {
-    "vitest/require-to-throw-message": {
-      "count": 2
-    }
-  },
-  "test/unit/tool-input-schema.test.ts": {
-    "vitest/expect-expect": {
-      "count": 1
     }
   }
 }

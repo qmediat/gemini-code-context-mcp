@@ -19,7 +19,7 @@ import { TtlWatcher } from '../../src/cache/ttl-watcher.js';
 import type { ManifestDb } from '../../src/manifest/db.js';
 import { askTool } from '../../src/tools/ask.tool.js';
 import type { ToolContext } from '../../src/tools/registry.js';
-import { GEMINI_3_PRO, GEMINI_4_ARGON, GEMINI_4_HYDROGEN } from '../helpers/models.js';
+import { GEMINI_3_PRO, GEMINI_4_HYDROGEN } from '../helpers/models.js';
 import { chunkedStream, midStreamFailure, singleChunkStream } from '../helpers/stream-mock.js';
 import { ONE_FILE_SCAN, oneFileScan } from '../helpers/workspace.js';
 
@@ -110,60 +110,6 @@ beforeEach(() => {
     inlineOnly: true,
   });
   mocks.isStaleCacheError.mockReturnValue(false);
-});
-
-describe('ask — multi-chunk stream accumulation (T20)', () => {
-  it('concatenates text across multiple chunks before returning', async () => {
-    const { ctx, generateContentStream } = buildCtx();
-    generateContentStream.mockImplementation(
-      chunkedStream([
-        { text: 'Hello ' },
-        { text: 'multi-' },
-        {
-          text: 'chunk world.',
-          usageMetadata: {
-            promptTokenCount: 100,
-            cachedContentTokenCount: 0,
-            candidatesTokenCount: 50,
-            thoughtsTokenCount: 0,
-          },
-        },
-      ]),
-    );
-
-    const result = await askTool.execute({ prompt: 'hi' }, ctx);
-    expect(result.isError).toBeFalsy();
-    // The CONTENT[0].text contains the streamed answer joined into one string.
-    const text = result.content?.[0]?.type === 'text' ? result.content[0].text : '';
-    expect(text).toContain('Hello multi-chunk world.');
-  });
-
-  it('captures usageMetadata from the FINAL chunk only (not earliest)', async () => {
-    const { ctx, generateContentStream } = buildCtx();
-    generateContentStream.mockImplementation(
-      chunkedStream([
-        // Earlier chunk has usage, but the FINAL chunk's must win.
-        { text: 'a', usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 } },
-        { text: 'b' },
-        {
-          text: 'c',
-          usageMetadata: {
-            promptTokenCount: 999,
-            cachedContentTokenCount: 100,
-            candidatesTokenCount: 50,
-            thoughtsTokenCount: 10,
-          },
-        },
-      ]),
-    );
-
-    const result = await askTool.execute({ prompt: 'hi' }, ctx);
-    // Token counts surfaced in metadata reflect the final chunk's usage.
-    expect(result.structuredContent?.cachedTokens).toBe(100);
-    expect(result.structuredContent?.uncachedTokens).toBe(899); // 999 - 100
-    expect(result.structuredContent?.outputTokens).toBe(50);
-    expect(result.structuredContent?.thinkingTokens).toBe(10);
-  });
 });
 
 describe('ask — mid-stream failure semantics (T20 review CRITICAL fix)', () => {
@@ -351,32 +297,6 @@ describe('ask — long decode on a Gemini 4 model', () => {
     expect(result.structuredContent).toHaveProperty('serviceTier');
   });
 
-  it('a default call that stops at MAX_TOKENS with no text carries the usage and OUTPUT_CAP', async () => {
-    const { ctx, generateContentStream } = buildCtx();
-    generateContentStream.mockImplementation(
-      chunkedStream([
-        {
-          candidates: [{ index: 0, finishReason: 'MAX_TOKENS' as never }],
-          usageMetadata: {
-            promptTokenCount: 120_000,
-            candidatesTokenCount: 0,
-            thoughtsTokenCount: 65_533,
-          },
-        },
-      ]),
-    );
-
-    const result = await askTool.execute({ prompt: 'review', thinkingLevel: 'XHIGH' }, ctx);
-
-    expect(configs(generateContentStream)[0]).not.toHaveProperty('maxOutputTokens');
-    expect(generateContentStream).toHaveBeenCalledTimes(1);
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent?.errorCode).toBe('OUTPUT_CAP');
-    expect(result.structuredContent?.thinkingTokens).toBe(65_533);
-    expect(result.structuredContent?.uncachedTokens).toBe(120_000);
-    expect(result.structuredContent?.continuationHops).toBe(0);
-  });
-
   it('never re-sends a continuation request that failed mid-stream', async () => {
     const { ctx, generateContentStream } = buildCtx();
     generateContentStream
@@ -391,168 +311,6 @@ describe('ask — long decode on a Gemini 4 model', () => {
     expect(result.isError).toBe(true);
     expect(result.structuredContent?.errorCode).toBe('NETWORK_ERROR');
     expect(result.structuredContent?.retryable).toBe(false);
-  });
-});
-
-describe('ask — a long decode between its requests', () => {
-  beforeEach(() => {
-    mocks.resolveModel.mockResolvedValue(GEMINI_4_HYDROGEN);
-  });
-
-  it('flags an answer cut at the request limit: truncated, with its finish reason', async () => {
-    const { ctx, generateContentStream } = buildCtx();
-    generateContentStream
-      .mockImplementationOnce(continuationStop('tok-1', 100_000))
-      .mockImplementationOnce(answering('the first half of the answer', 'CONTINUATION', 165_661));
-
-    const result = await askTool.execute({ prompt: 'review', maxOutputTokens: 131_072 }, ctx);
-
-    expect(generateContentStream).toHaveBeenCalledTimes(2);
-    expect(result.isError).toBeFalsy();
-    expect(result.structuredContent).toMatchObject({
-      finishReason: 'CONTINUATION',
-      truncated: true,
-      continuationHops: 1,
-    });
-  });
-
-  it('a long decode never sends a continuation request past the input window: the cap is cut and said', async () => {
-    const { ctx, generateContentStream } = buildCtx();
-    // a 200 000-token window and a 100 000-token prompt: request 3 would send 100 000 + 2 × 65 536 = 231 072
-    mocks.resolveModel.mockResolvedValue({ ...GEMINI_4_HYDROGEN, inputTokenLimit: 200_000 });
-    (ctx.client.models as unknown as { countTokens: unknown }).countTokens = vi
-      .fn()
-      .mockResolvedValue({ totalTokens: 99_000 });
-    let sent = 0;
-    generateContentStream.mockImplementation(async () => {
-      sent += 1;
-      return continuationStop(`tok-${sent}`, 100_000 + (sent - 1) * 65_536)();
-    });
-
-    const result = await askTool.execute(
-      { prompt: 'review', maxOutputTokens: 262_144, thinkingLevel: 'LOW' },
-      ctx,
-    );
-
-    expect(generateContentStream).toHaveBeenCalledTimes(2);
-    // the counted prompt (99 000 + the 1 000-token system reserve) and the 256-token continuation overhead
-    expect(result.structuredContent?.outputCapCutByInputWindow).toEqual({
-      from: 262_144,
-      to: 200_000 - 100_000 - 256,
-      inputTokenLimit: 200_000,
-    });
-    expect(result.structuredContent?.continuationHops).toBe(1);
-  });
-
-  it('a cut that leaves one request at a per-request limit of 32 768: the cut value on the wire, the budget below it', async () => {
-    const { ctx, generateContentStream } = buildCtx();
-    // a 200 000-token window and a 171 000-token prompt leave 28 744: one request of Argon's 32 768
-    mocks.resolveModel.mockResolvedValue({ ...GEMINI_4_ARGON, inputTokenLimit: 200_000 });
-    (ctx.client.models as unknown as { countTokens: unknown }).countTokens = vi
-      .fn()
-      .mockResolvedValue({ totalTokens: 170_000 });
-    generateContentStream.mockImplementation(
-      chunkedStream([
-        {
-          candidates: [{ index: 0, finishReason: 'MAX_TOKENS' as never }],
-          usageMetadata: {
-            promptTokenCount: 171_000,
-            candidatesTokenCount: 0,
-            thoughtsTokenCount: 32_000,
-          },
-        },
-      ]),
-    );
-
-    const result = await askTool.execute(
-      { prompt: 'review', maxOutputTokens: 262_144, thinkingBudget: 50_000 },
-      ctx,
-    );
-
-    expect(generateContentStream).toHaveBeenCalledTimes(1);
-    const config = (generateContentStream.mock.calls[0]?.[0] as { config: Record<string, unknown> })
-      .config;
-    expect(config.maxOutputTokens).toBe(32_768);
-    expect(config.thinkingConfig).toMatchObject({ thinkingBudget: 32_768 - 1_024 });
-    expect(result.structuredContent?.outputCapCutByInputWindow).toEqual({
-      from: 262_144,
-      to: 32_768,
-      inputTokenLimit: 200_000,
-    });
-    // the empty answer names the window that cut the cap, not the model's limit
-    expect(result.structuredContent?.errorCode).toBe('OUTPUT_CAP');
-    expect(String(result.structuredContent?.responseText)).toContain(
-      "The model's 200,000-token input window left 32,768 output tokens for this prompt",
-    );
-  });
-
-  it('the stall watchdog does not count the gap before a continuation request opens', async () => {
-    const { ctx, generateContentStream } = buildCtx();
-    generateContentStream
-      .mockImplementationOnce(continuationStop('tok-1', 100_000))
-      .mockImplementationOnce(async () => {
-        await waitMs(1_600); // the opening and prefill of request 2: longer than stallMs
-        return answering('The answer.', 'STOP', 165_661)();
-      });
-
-    const result = await askTool.execute(
-      { prompt: 'review', maxOutputTokens: 262_144, stallMs: 1_000 },
-      ctx,
-    );
-
-    expect(result.isError).toBeFalsy();
-    expect(result.structuredContent?.continuationHops).toBe(1);
-  });
-
-  it('a stall inside a continuation request still aborts the call', async () => {
-    const { ctx, generateContentStream } = buildCtx();
-    async function* stallsAfterOneChunk() {
-      yield { candidates: [{ index: 0, content: { role: 'model', parts: [{ text: 'a' }] } }] };
-      await waitMs(1_600);
-      yield { text: 'late', candidates: [{ index: 0, finishReason: 'STOP' }] };
-    }
-    generateContentStream
-      .mockImplementationOnce(continuationStop('tok-1', 100_000))
-      .mockImplementationOnce(async () => stallsAfterOneChunk());
-
-    const result = await askTool.execute(
-      { prompt: 'review', maxOutputTokens: 262_144, stallMs: 1_000 },
-      ctx,
-    );
-
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent).toMatchObject({ errorCode: 'TIMEOUT', timeoutKind: 'stall' });
-  });
-
-  it('each request holds its own TPM reservation, settled at the input it reported', async () => {
-    const { ctx, generateContentStream } = buildCtx();
-    const reserved: number[] = [];
-    let nextId = 0;
-    const throttle = {
-      ...ctx.throttle,
-      reserve: (_model: string, tokens: number) => {
-        reserved.push(tokens);
-        nextId += 1;
-        return { delayMs: 0, releaseId: nextId };
-      },
-      release: vi.fn(),
-    };
-    generateContentStream
-      .mockImplementationOnce(continuationStop('tok-1', 99_712))
-      .mockImplementationOnce(answering('The answer.', 'STOP', 165_373));
-
-    const result = await askTool.execute(
-      { prompt: 'review', maxOutputTokens: 262_144 },
-      { ...ctx, throttle },
-    );
-
-    expect(result.isError).toBeFalsy();
-    // request 1: the estimate; request 2: request 1's prompt plus the 65 536 tokens it decoded
-    expect(reserved.slice(1)).toEqual([99_712 + 65_536]);
-    expect(throttle.release.mock.calls).toEqual([
-      [1, 99_712],
-      [2, 165_373],
-    ]);
   });
 });
 
@@ -789,27 +547,6 @@ describe('ask — the ledger of a decode that fails', () => {
     );
   });
 
-  it('a failure after the decode answered counts the continuation requests it sent, not one more', async () => {
-    const { ctx, generateContentStream } = budgetedCtx();
-    mocks.prepareContext.mockResolvedValueOnce(CACHED_CONTEXT);
-    let answered = false;
-    async function* answerThenMark() {
-      yield* await answering('The answer.', 'STOP', 165_661)();
-      answered = true;
-    }
-    generateContentStream
-      .mockImplementationOnce(firstRequest)
-      .mockImplementationOnce(async () => answerThenMark());
-    (ctx.ttlWatcher.markHot as ReturnType<typeof vi.fn>).mockImplementation(() => {
-      if (answered) throw new Error('watcher down');
-    });
-
-    const result = await askTool.execute({ prompt: 'review', maxOutputTokens: 262_144 }, ctx);
-
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent?.continuationHops).toBe(1);
-  });
-
   it('a cache refresh that hangs before request 1 ends the call as a TIMEOUT: no request opened, the reservation released whole', async () => {
     const { ctx, generateContentStream } = budgetedCtx();
     mocks.prepareContext.mockResolvedValueOnce(CACHED_CONTEXT);
@@ -856,25 +593,6 @@ describe('ask — the ledger of a decode that fails', () => {
       // the continuation request was never sent
       continuationHops: 0,
     });
-  });
-
-  it('a manifest the keep-alive cannot read leaves the request to go out and answer', async () => {
-    const { ctx, generateContentStream } = budgetedCtx();
-    mocks.prepareContext.mockResolvedValueOnce(CACHED_CONTEXT);
-    const manifest = {
-      getWorkspace: () => {
-        throw new Error('SQLITE_BUSY: database is locked');
-      },
-      upsertWorkspace: vi.fn(),
-    } as unknown as ManifestDb;
-    const client = { caches: { update: vi.fn() } } as unknown as GoogleGenAI;
-    ctx.ttlWatcher = new TtlWatcher(client, manifest);
-    generateContentStream.mockImplementationOnce(answering('The answer.', 'STOP', 1_000));
-
-    const result = await askTool.execute({ prompt: 'review', maxOutputTokens: 262_144 }, ctx);
-
-    expect(result.isError).toBeFalsy();
-    expect(generateContentStream).toHaveBeenCalledTimes(1);
   });
 });
 

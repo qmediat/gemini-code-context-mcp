@@ -22,7 +22,7 @@ verification check out with `fetch-depth: 0`).
 |---|---|
 | module | `src/indexer/hasher.ts` |
 | module with typed results | `src/utils/cost-estimator.ts` |
-| test | `test/unit/hasher.test.ts` |
+| test | `test/golden/server-session.test.ts` — the golden scenario every change runs; a verdict test (money, stored data, a publication, security) beside it: `test/unit/call-ledger-booking.test.ts` |
 | test helper | `test/helpers/stream-mock.ts` — a stream mock by its shape: one chunk, several chunks, a failure after some chunks, a `generateContent` mock forwarded as a stream (eight suites; a stream with timing — a hang, a heartbeat — is written where it is read) |
 
 

@@ -203,7 +203,7 @@ Shipped 2026-04-27. `src/server.ts` tracks each `CallToolRequestSchema` handler'
 
 ---
 
-## T12. Extract `buildToolsListResponse()` as a pure function
+## ~~T12.~~ ✅ OBSOLETE 2026-12-08 (the golden scenario reads `tools/list` through the server's own handler) — Extract `buildToolsListResponse()` as a pure function
 
 **Source:** GPT code review of PR #5 (Apr 2026), partial finding.
 
@@ -215,7 +215,7 @@ Shipped 2026-04-27. `src/server.ts` tracks each `CallToolRequestSchema` handler'
 
 ---
 
-## T13. Pedagogical mock-schema tests for non-object roots
+## ~~T13.~~ ✅ CLOSED 2026-12-08 (not written: a test per behaviour, which the golden scenario holds) — Pedagogical mock-schema tests for non-object roots
 
 **Source:** Gemini + Grok code review of PR #5 (Apr 2026).
 
@@ -390,7 +390,7 @@ change: the existing tests green unchanged and the differential probe of T47 ide
 
 ---
 
-## T50. A load-sensitive time bound in `test/unit/agentic-time-bounds.test.ts`
+## ~~T50.~~ ✅ OBSOLETE 2026-12-08 (the file left the suite in its pruning) — A load-sensitive time bound in `test/unit/agentic-time-bounds.test.ts`
 
 **Source:** the cross-model reading of T47's branch, 2026-11-17. Opened 2026-11-17.
 

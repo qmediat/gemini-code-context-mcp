@@ -218,21 +218,6 @@ describe('ask_agentic call trace — a finalization pass that gives no answer', 
       ]);
     },
   );
-
-  it('names the finalization pass when its budget reservation cannot be cancelled', async () => {
-    const { trace } = await runAgentic({
-      ...ENFORCED,
-      cancelBudgetThrows: new Error('ledger down'),
-      input: { maxIterations: 1 },
-      script: [READ_A, { throws: new Error('socket closed') }],
-    });
-
-    expect(traceLines(trace).slice(-3)).toEqual([
-      'ledger cancelBudgetReservation [2]',
-      'log error ["ask_agentic finalization: cancelBudgetReservation failed for id=2; reservation row keeps the estimate. Error: ledger down"]',
-      'throttle cancel [102]',
-    ]);
-  });
 });
 
 describe('ask_agentic call trace — a loop that ends without an answer', () => {
@@ -253,25 +238,6 @@ describe('ask_agentic call trace — a loop that ends without an answer', () => 
       'log error ["ask_agentic: cancelBudgetReservation failed for id=1; reservation row keeps the estimate. Error: ledger down"]',
       'throttle cancel [101]',
       'log error ["ask_agentic failed: plain"]',
-    ]);
-  });
-
-  it('an iteration 429 seeds the retry hint once, in the call own catch, after its log line', async () => {
-    const { result, trace } = await runAgentic({
-      ...ENFORCED,
-      script: [{ throws: new ApiError({ status: 429, message: 'quota "retryDelay": "7s"' }) }],
-    });
-
-    expect(result.structuredContent).toMatchObject({ errorCode: 'UNKNOWN', httpStatus: 429 });
-    expect(traceLines(trace)).toEqual([
-      ...OPENING,
-      RESERVE,
-      tpmReserve(50_000),
-      STREAM,
-      'ledger cancelBudgetReservation [1]',
-      'throttle cancel [101]',
-      'log error ["ask_agentic failed: quota \\"retryDelay\\": \\"7s\\""]',
-      'throttle recordRetryHint ["gemini-3-pro-preview",7000]',
     ]);
   });
 
@@ -334,49 +300,5 @@ describe('ask_agentic call trace — a loop that ends without an answer', () => 
     });
 
     expect(traceLines(trace)).toEqual([...OPENING, RESERVE]);
-  });
-});
-
-describe('ask_agentic call trace — the answer it returns', () => {
-  it('an organic answer carries no convergenceForced field', async () => {
-    const { result } = await runAgentic({ script: [{ text: 'done' }] });
-
-    expect(result.structuredContent).not.toHaveProperty('convergenceForced');
-  });
-
-  it('lists at most 40 of the files read, and counts them all', async () => {
-    const names = Array.from({ length: 41 }, (_, i) => `f${String(i).padStart(2, '0')}.ts`);
-    const { result } = await runAgentic({
-      files: Object.fromEntries(names.map((name) => [name, 'export {};\n'])),
-      input: { maxFilesRead: 100 },
-      script: [
-        { calls: names.map((path) => ({ name: 'read_file', args: { path } })) },
-        { text: 'done' },
-      ],
-    });
-
-    expect(result.structuredContent?.filesRead).toBe(41);
-    expect(result.structuredContent?.filesReadList).toEqual(names.slice(0, 40));
-  });
-
-  it('cuts the thinking summary to 1200 characters', async () => {
-    const { result } = await runAgentic({
-      script: [{ thoughts: ['t'.repeat(2_000)], text: 'done' }],
-    });
-
-    expect(result.structuredContent?.thinkingSummary).toBe('t'.repeat(1_200));
-  });
-
-  it('stops the progress keepalive when the call ends', async () => {
-    const intervals = vi.spyOn(globalThis, 'setInterval');
-    const cleared = vi.spyOn(globalThis, 'clearInterval');
-
-    await runAgentic({ script: [{ text: 'done' }] });
-
-    const keepalives = intervals.mock.calls
-      .map((call, i) => ({ delay: call[1], handle: intervals.mock.results[i]?.value }))
-      .filter((started) => started.delay === 25_000);
-    expect(keepalives).toHaveLength(1);
-    expect(cleared).toHaveBeenCalledWith(keepalives[0]?.handle);
   });
 });

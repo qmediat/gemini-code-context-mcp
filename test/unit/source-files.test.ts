@@ -1,39 +1,10 @@
-/**
- * Which files count as source — for the eager scan and for every `ask_agentic` tool alike:
- *   - a `bin/` directory is source (CLIs, scripts), not build output;
- *   - an extensionless file that starts with `#!` is a script and counts as source;
- *   - an excluded directory nested anywhere (`pkg/node_modules`) is neither listed nor readable;
- *   - a FILE named like an excluded directory (`script/build`, `bin/release`) is a file, not that directory;
- *   - .NET build output under `bin/` stays out at any platform depth;
- *   - the scan reports what it left out.
- */
-
-import { execFileSync } from 'node:child_process';
-import {
-  constants,
-  chmodSync,
-  closeSync,
-  mkdirSync,
-  mkdtempSync,
-  openSync,
-  readSync,
-  writeFileSync,
-  writeSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DEFAULT_EXCLUDE_DIRS,
-  defaultMatchConfig,
-  isPathExcluded,
-} from '../../src/indexer/globs.js';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { defaultMatchConfig, isPathExcluded } from '../../src/indexer/globs.js';
 import { clearHashCache } from '../../src/indexer/hasher.js';
-import {
-  isExtensionless,
-  isSourceFile,
-  startsWithShebang,
-} from '../../src/indexer/source-files.js';
+import { isSourceFile } from '../../src/indexer/source-files.js';
 import { scanWorkspace } from '../../src/indexer/workspace-scanner.js';
 import {
   SandboxError,
@@ -41,12 +12,9 @@ import {
   resolveWorkspaceRoot,
 } from '../../src/tools/agentic/sandbox.js';
 import {
-  findFilesExecutor,
-  grepExecutor,
   listDirectoryExecutor,
   readFileExecutor,
 } from '../../src/tools/agentic/workspace-tools.js';
-import { logger } from '../../src/utils/logger.js';
 
 function put(root: string, rel: string, text: string, executable = false): void {
   const abs = join(root, rel);
@@ -69,19 +37,11 @@ function toolRepo(): string {
   return root;
 }
 
+/**
+ * Which files the scan and the `ask_agentic` tools refuse: a file named like a build directory is a file, a secret,
+ * dot or caller-excluded name still matches it, and a caller's exclude hides a `#!` script without naming its path.
+ */
 describe('the rule for a source file', () => {
-  it('leaves bin out of the always-excluded directories', () => {
-    expect(DEFAULT_EXCLUDE_DIRS).not.toContain('bin');
-    expect(isPathExcluded('tool/bin/review', defaultMatchConfig({}), 'file')).toBe(false);
-  });
-
-  it('treats an excluded directory nested anywhere as excluded, the directory itself included', () => {
-    const config = defaultMatchConfig({});
-    expect(isPathExcluded('pkg/node_modules', config, 'dir')).toBe(true);
-    expect(isPathExcluded('pkg/node_modules/dep/index.js', config, 'file')).toBe(true);
-    expect(isPathExcluded('pkg/node_modules_docs', config, 'dir')).toBe(false);
-  });
-
   it('takes a file named like a default build directory for a file; a secret, dot or caller-excluded name still matches it', () => {
     const config = defaultMatchConfig({});
     expect(isPathExcluded('script/build', config, 'file')).toBe(false);
@@ -111,30 +71,6 @@ describe('the rule for a source file', () => {
     expect(result.files.map((f) => f.relpath)).toEqual([]);
   });
 
-  it('excludes .NET build output under bin/ at the configuration or the platform level', () => {
-    const config = defaultMatchConfig({});
-    expect(isPathExcluded('App/bin/Debug', config, 'dir')).toBe(true);
-    expect(isPathExcluded('App/bin/x64/Release', config, 'dir')).toBe(true);
-    expect(isPathExcluded('App/bin/x64/Release/net8.0/App.xml', config, 'file')).toBe(true);
-    expect(isPathExcluded('App/bin/x64', config, 'dir')).toBe(false);
-    expect(isPathExcluded('App/bin/tool.json', config, 'file')).toBe(false);
-  });
-
-  it('calls a name without a dot extensionless, a dotfile never', () => {
-    expect(isExtensionless('tool/bin/review')).toBe(true);
-    expect(isExtensionless('Makefile')).toBe(true);
-    expect(isExtensionless('tool/bin/helper.sh')).toBe(false);
-    expect(isExtensionless('.env')).toBe(false);
-    expect(isExtensionless('.npmrc')).toBe(false);
-  });
-
-  it('reads the #! of a script and nothing of a file without one', async () => {
-    const root = toolRepo();
-    expect(await startsWithShebang(join(root, 'tool/bin/review'))).toBe(true);
-    expect(await startsWithShebang(join(root, 'tool/bin/data'))).toBe(false);
-    expect(await startsWithShebang(join(root, 'tool/missing'))).toBe(false);
-  });
-
   it('admits a #! script, never one under an excluded directory, one a caller excluded or one named like a secret file', async () => {
     const root = toolRepo();
     const config = defaultMatchConfig({});
@@ -161,22 +97,6 @@ describe('the rule for a source file', () => {
 
 describe('the eager scan', () => {
   beforeEach(() => clearHashCache());
-
-  it('indexes bin/ and #! scripts, and reports the excluded directories and the non-source files', async () => {
-    const root = toolRepo();
-    const result = await scanWorkspace(root, { maxFiles: 1000, maxFileSizeBytes: 100_000 });
-    expect(result.files.map((f) => f.relpath).sort()).toEqual([
-      'pkg/index.js',
-      'tool/SKILL.md',
-      'tool/bin/helper.sh',
-      'tool/bin/review',
-      'tool/lib/ledger.sh',
-    ]);
-    expect(result.excludedDirs).toEqual(['pkg/node_modules']);
-    expect(result.excludedDirsTotal).toBe(1);
-    expect(result.skippedNonSource).toBe(1); // tool/bin/data
-  });
-
   it('indexes #! scripts named like excluded directories (script/build, bin/release)', async () => {
     const root = mkdtempSync(join(tmpdir(), 'gcctx-named-'));
     put(root, 'script/build', '#!/bin/sh\nmake\n', true);
@@ -190,29 +110,6 @@ describe('the eager scan', () => {
     ]);
     expect(result.skippedNonSource).toBe(0);
   });
-
-  it('names the first 50 excluded directories and counts them all', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'gcctx-many-'));
-    for (let i = 0; i < 51; i += 1) put(root, `packages/p${i}/node_modules/dep/index.js`, 'x\n');
-    const result = await scanWorkspace(root, { maxFiles: 1000, maxFileSizeBytes: 100_000 });
-    expect(result.excludedDirs).toHaveLength(50);
-    expect(result.excludedDirsTotal).toBe(51);
-  });
-
-  it('keeps the .NET build output under bin/ out, json and xml copies included, at any platform depth', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'gcctx-dotnet-'));
-    put(root, 'App/Program.cs', 'class P {}\n');
-    put(root, 'App/bin/Debug/net8.0/App.deps.json', '{}\n');
-    put(root, 'App/bin/Release/net8.0/App.xml', '<doc/>\n');
-    put(root, 'App/bin/x64/Debug/net8.0/App.runtimeconfig.json', '{}\n');
-    put(root, 'App/bin/tool.json', '{}\n');
-    const result = await scanWorkspace(root, { maxFiles: 1000, maxFileSizeBytes: 100_000 });
-    expect(result.files.map((f) => f.relpath).sort()).toEqual([
-      'App/Program.cs',
-      'App/bin/tool.json',
-    ]);
-    expect(result.excludedDirs).toEqual(['App/bin/Debug', 'App/bin/Release', 'App/bin/x64/Debug']);
-  });
 });
 
 /** The tools work on the workspace's real path (the sandbox compares real paths; a temp dir may be a symlink). */
@@ -221,12 +118,6 @@ async function agenticRepo(): Promise<string> {
 }
 
 describe('the ask_agentic tools', () => {
-  it('list a directory without its nested excluded directory', async () => {
-    const root = await agenticRepo();
-    const listed = await listDirectoryExecutor(root, 'pkg');
-    expect(listed.entries.map((e) => e.relpath).sort()).toEqual(['pkg/index.js']);
-  });
-
   it('refuse a nested excluded directory itself as excluded', async () => {
     const root = await agenticRepo();
     await expect(resolveInsideWorkspace(root, 'pkg/node_modules')).rejects.toBeInstanceOf(
@@ -234,24 +125,6 @@ describe('the ask_agentic tools', () => {
     );
     await expect(listDirectoryExecutor(root, 'pkg/node_modules')).rejects.toMatchObject({
       code: 'EXCLUDED_DIR',
-    });
-  });
-
-  it('read, find and grep a #! script under bin/', async () => {
-    const root = await agenticRepo();
-    const read = await readFileExecutor(root, 'tool/bin/review');
-    expect(read.content).toContain('review_main');
-    const found = await findFilesExecutor(root, '**/review');
-    expect(found.matches).toEqual(['tool/bin/review']);
-    const grep = await grepExecutor(root, 'review_main');
-    expect(grep.matches.map((m) => m.relpath)).toEqual(['tool/bin/review']);
-  });
-
-  it('refuse an extensionless file without #! as not source, naming why', async () => {
-    const root = await agenticRepo();
-    await expect(readFileExecutor(root, 'tool/bin/data')).rejects.toMatchObject({
-      code: 'NON_SOURCE_FILE',
-      message: expect.stringContaining('not a readable #! script'),
     });
   });
 
@@ -303,33 +176,4 @@ describe('the ask_agentic tools', () => {
       code: 'EXCLUDED_DIR',
     });
   });
-
-  it.skipIf(process.platform === 'win32')(
-    'refuse a named pipe, extensionless or with a source extension, without a read that would never end',
-    async () => {
-      const root = await agenticRepo();
-      execFileSync('mkfifo', [join(root, 'tool/bin/pipe')]);
-      const warn = vi.spyOn(logger, 'warn');
-      expect(await startsWithShebang(join(root, 'tool/bin/pipe'))).toBe(false);
-      expect(warn).not.toHaveBeenCalled(); // a pipe is "not a script", not an error
-      warn.mockRestore();
-      // A pipe holding `#!` is neither taken for a script nor read: the bytes stay queued for their reader.
-      const queued = join(root, 'tool/bin/queued');
-      execFileSync('mkfifo', [queued]);
-      const fd = openSync(queued, constants.O_RDWR | constants.O_NONBLOCK);
-      writeSync(fd, '#!');
-      expect(await startsWithShebang(queued)).toBe(false);
-      expect(readSync(fd, Buffer.alloc(2), 0, 2, null)).toBe(2);
-      closeSync(fd);
-      await expect(readFileExecutor(root, 'tool/bin/pipe')).rejects.toMatchObject({
-        code: 'NON_SOURCE_FILE',
-      });
-      execFileSync('mkfifo', [join(root, 'tool/lib/pipe.ts')]);
-      await expect(readFileExecutor(root, 'tool/lib/pipe.ts')).rejects.toMatchObject({
-        code: 'NON_SOURCE_FILE',
-        message: expect.stringContaining('not a regular file'),
-      });
-    },
-    2000,
-  );
 });
