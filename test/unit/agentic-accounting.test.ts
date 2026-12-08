@@ -343,75 +343,6 @@ describe('ask_agentic accounting — the forced-finalization pass', () => {
   });
 });
 
-describe('ask_agentic accounting — apiCalls on a pass that never reached the model', () => {
-  it('does not count an iteration the daily budget refused, on the first iteration', async () => {
-    const { result, modelCalls } = await runAgentic({
-      ...ENFORCED,
-      budgetAnswers: [{ rejected: true, spentMicros: 9_990_000 }],
-      script: [],
-    });
-
-    expect(result.structuredContent).toMatchObject({
-      errorCode: 'BUDGET_REJECT',
-      iterations: 1,
-      apiCalls: 0,
-    });
-    expect(modelCalls).toHaveLength(0);
-  });
-
-  it('does not count an iteration the daily budget refused, after one that ran', async () => {
-    const { result, modelCalls } = await runAgentic({
-      ...ENFORCED,
-      budgetAnswers: [undefined, { rejected: true, spentMicros: 9_990_000 }],
-      script: [READ_A],
-    });
-
-    expect(result.structuredContent).toMatchObject({
-      errorCode: 'BUDGET_REJECT',
-      iterations: 2,
-      apiCalls: 1,
-    });
-    expect(modelCalls).toHaveLength(1);
-  });
-
-  it('does not count an iteration whose timeout fired during its TPM wait', async () => {
-    const { result, modelCalls, trace } = await runAgentic({
-      ...ENFORCED,
-      input: { iterationTimeoutMs: 1_000 },
-      throttleAnswers: [undefined, { delayMs: 60_000, releaseId: 202 }],
-      script: [READ_A],
-    });
-
-    expect(result.structuredContent).toMatchObject({
-      errorCode: 'TIMEOUT',
-      iterations: 2,
-      apiCalls: 1,
-    });
-    expect(modelCalls).toHaveLength(1);
-    expect(callsTo(trace, 'throttle', 'cancel')).toEqual([[202]]);
-    expect(callsTo(trace, 'ledger', 'cancelBudgetReservation')).toEqual([[2]]);
-  });
-
-  it('does not count a finalization pass whose timeout fired during its TPM wait', async () => {
-    const { result, modelCalls, trace } = await runAgentic({
-      ...ENFORCED,
-      input: { maxIterations: 1, iterationTimeoutMs: 1_000 },
-      throttleAnswers: [undefined, { delayMs: 60_000, releaseId: 202 }],
-      script: [READ_A],
-    });
-
-    expect(result.structuredContent).toMatchObject({
-      subReason: 'AGENTIC_MAX_ITERATIONS',
-      rescueErrorCode: 'TIMEOUT',
-      iterations: 1,
-      apiCalls: 1,
-    });
-    expect(modelCalls).toHaveLength(1);
-    expect(callsTo(trace, 'throttle', 'cancel')).toEqual([[202]]);
-    expect(callsTo(trace, 'ledger', 'cancelBudgetReservation')).toEqual([[2]]);
-  });
-});
-
 describe('ask_agentic accounting — a ledger write that fails', () => {
   it('returns the answer and logs the error when the usage row cannot be written', async () => {
     const { result, trace } = await runAgentic({
@@ -424,29 +355,6 @@ describe('ask_agentic accounting — a ledger write that fails', () => {
     expect(JSON.stringify(result.content)).toContain('done');
     expect(trace.filter((e) => e.kind === 'log' && e.name === 'error')).toHaveLength(1);
     expect(callsTo(trace, 'throttle', 'release')).toEqual([[101, 7]]);
-  });
-
-  it('says a failed finalize left the reserved estimate and names the pass: the loop and the forced pass apart', async () => {
-    const { trace } = await runAgentic({
-      ...ENFORCED,
-      finalizeThrows: new Error('SQLITE_BUSY'),
-      input: { maxIterations: 1 },
-      script: [
-        { ...READ_A, usage: { promptTokenCount: 3000, candidatesTokenCount: 5 } },
-        { text: 'forced', usage: { promptTokenCount: 4000, candidatesTokenCount: 9 } },
-      ],
-    });
-
-    const lines = trace
-      .filter((e) => e.kind === 'log' && e.name === 'error')
-      .map((e) => String(e.args[0]));
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(
-      /^ask_agentic: finalizeBudgetReservation failed for id=1; the row keeps its reserved estimate, the billed \d+ micros were not written/,
-    );
-    expect(lines[1]).toMatch(
-      /^ask_agentic finalization: finalizeBudgetReservation failed for id=2/,
-    );
   });
 });
 

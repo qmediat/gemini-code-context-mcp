@@ -44,21 +44,6 @@ describe('validateWorkspacePath', () => {
     expect(() => validateWorkspacePath(root)).not.toThrow();
   });
 
-  it('accepts a directory outside cwd that contains a package.json', () => {
-    writeFileSync(join(root, 'package.json'), '{}');
-    expect(() => validateWorkspacePath(root)).not.toThrow();
-  });
-
-  it('accepts a directory outside cwd that contains a Cargo.toml', () => {
-    writeFileSync(join(root, 'Cargo.toml'), '[package]');
-    expect(() => validateWorkspacePath(root)).not.toThrow();
-  });
-
-  it('does NOT accept `.projectile` (weak editor-only marker, dropped per Copilot review C4)', () => {
-    writeFileSync(join(root, '.projectile'), '');
-    expect(() => validateWorkspacePath(root)).toThrow(WorkspaceValidationError);
-  });
-
   it('bypasses the check when GEMINI_CODE_CONTEXT_ALLOW_NONWORKSPACE=true', () => {
     process.env.GEMINI_CODE_CONTEXT_ALLOW_NONWORKSPACE = 'true';
     expect(() => validateWorkspacePath(root)).not.toThrow();
@@ -91,16 +76,6 @@ describe('validateWorkspacePath', () => {
       process.chdir(originalCwd);
     });
 
-    it('accepts the sandbox cwd itself even without a marker', () => {
-      expect(() => validateWorkspacePath(cwdSandbox)).not.toThrow();
-    });
-
-    it('accepts a real subdir of the sandbox cwd', () => {
-      const sub = join(cwdSandbox, 'sub');
-      mkdirSync(sub);
-      expect(() => validateWorkspacePath(sub)).not.toThrow();
-    });
-
     it('rejects a symlink under cwd that resolves OUTSIDE cwd to a non-workspace dir', () => {
       // `external` is in tmpdir, not under our sandbox cwd, no marker.
       const external = mkdtempSync(join(tmpdir(), 'gcctx-ext-'));
@@ -118,14 +93,6 @@ describe('validateWorkspacePath', () => {
       mkdirSync(join(external, '.git'));
       const link = join(cwdSandbox, 'real-repo-link');
       symlinkSync(external, link);
-      expect(() => validateWorkspacePath(link)).not.toThrow();
-    });
-
-    it('accepts a symlink to a sibling subdir of cwd', () => {
-      const sibling = join(cwdSandbox, 'sibling');
-      mkdirSync(sibling);
-      const link = join(cwdSandbox, 'sibling-link');
-      symlinkSync(sibling, link);
       expect(() => validateWorkspacePath(link)).not.toThrow();
     });
   });

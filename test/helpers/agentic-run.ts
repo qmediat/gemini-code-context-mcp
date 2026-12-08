@@ -17,7 +17,7 @@ import { logger } from '../../src/utils/logger.js';
 import { GEMINI_3_PRO } from './models.js';
 
 /** A function call the scripted model makes. */
-export interface ScriptedCall {
+interface ScriptedCall {
   readonly name: string;
   readonly args: Record<string, unknown>;
   readonly id?: string;

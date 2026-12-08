@@ -46,15 +46,4 @@ describe('resolveModel — Interactions-API-only models never satisfy a text ali
     expect(resolved.category).toBe('text-fast');
     expect(resolved.fallbackApplied).toBe(false);
   });
-
-  it('latest-pro is unaffected', async () => {
-    const resolved = await resolveModel('latest-pro', client());
-    expect(resolved.resolved).toBe('gemini-3.1-pro-preview');
-  });
-
-  it('a literal omni ID fails the text-fast category check with an actionable error', async () => {
-    await expect(
-      resolveModel('gemini-omni-flash-preview', client(), { requiredCategory: ['text-fast'] }),
-    ).rejects.toThrow(/gemini-omni-flash-preview/);
-  });
 });

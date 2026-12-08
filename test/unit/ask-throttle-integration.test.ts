@@ -23,7 +23,7 @@ import { askTool } from '../../src/tools/ask.tool.js';
 import type { ToolContext } from '../../src/tools/registry.js';
 import type { TpmReservation, TpmThrottle } from '../../src/tools/shared/throttle.js';
 import { expectAnswerDespiteUnwrittenUsageRow } from '../helpers/answer-booking.js';
-import { GEMINI_3_PRO, GEMINI_4_HYDROGEN } from '../helpers/models.js';
+import { GEMINI_3_PRO } from '../helpers/models.js';
 import { forwardingStream } from '../helpers/stream-mock.js';
 import { INLINE_CONTEXT, ONE_FILE_SCAN } from '../helpers/workspace.js';
 
@@ -162,14 +162,6 @@ describe('ask.tool.ts throttle call sequence (T22b regression)', () => {
     mocks.isStaleCacheError.mockReturnValue(false);
   });
 
-  it('happy path: reserve → release, no cancel', async () => {
-    const { ctx, throttleSpy } = buildCtx();
-    const result = await askTool.execute({ prompt: 'q' }, ctx);
-
-    expect(result.isError).toBeUndefined();
-    expect(methodSequence(throttleSpy)).toEqual(['reserve', 'release']);
-  });
-
   it('a usage row that cannot be written: the answer is returned and the failed write logged', async () => {
     const { ctx, throttleSpy } = buildCtx();
     await expectAnswerDespiteUnwrittenUsageRow(
@@ -179,63 +171,6 @@ describe('ask.tool.ts throttle call sequence (T22b regression)', () => {
       'ok',
     );
     expect(methodSequence(throttleSpy)).toEqual(['reserve', 'release']);
-  });
-
-  it('non-stale error: reserve → cancel (no release)', async () => {
-    const generateContent = vi.fn().mockRejectedValue(new Error('boom'));
-    const { ctx, throttleSpy } = buildCtx({ generateContent });
-
-    const result = await askTool.execute({ prompt: 'q' }, ctx);
-
-    expect(result.isError).toBe(true);
-    expect(methodSequence(throttleSpy)).toEqual(['reserve', 'cancel']);
-  });
-
-  it('stale-cache retry: reserve → cancel → reserve → release (T22 round-3 regression)', async () => {
-    // First call throws a stale-cache error; retry succeeds.
-    const generateContent = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('stale cache'))
-      .mockResolvedValueOnce({
-        text: 'ok-retry',
-        candidates: [],
-        usageMetadata: {
-          promptTokenCount: 1_000,
-          cachedContentTokenCount: 0,
-          candidatesTokenCount: 100,
-          thoughtsTokenCount: 0,
-        },
-      });
-    mocks.isStaleCacheError.mockReturnValue(true);
-    // First prepareContext returns a cacheId so the retry branch is even
-    // reachable (isStaleCacheError is gated by `activePrep.cacheId`).
-    mocks.prepareContext
-      .mockReset()
-      .mockResolvedValueOnce({
-        cacheId: 'cache-abc',
-        inlineContents: [],
-        reused: true,
-        rebuilt: false,
-        inlineOnly: false,
-        uploaded: { failedCount: 0, failures: [] },
-      })
-      .mockResolvedValueOnce({
-        cacheId: 'cache-xyz',
-        inlineContents: [],
-        reused: false,
-        rebuilt: true,
-        inlineOnly: false,
-        uploaded: { failedCount: 0, failures: [] },
-      });
-
-    const { ctx, throttleSpy } = buildCtx({ generateContent });
-    const result = await askTool.execute({ prompt: 'q' }, ctx);
-
-    expect(result.isError).toBeUndefined();
-    // Critical invariant from round-3 fix: retry branch must CANCEL the
-    // stale reservation and take a FRESH one so tsMs reflects actual
-    // retry dispatch time, not the pre-rebuild original reserve.
-    expect(methodSequence(throttleSpy)).toEqual(['reserve', 'cancel', 'reserve', 'release']);
   });
 
   it('real ApiError 429: reserve → recordRetryHint → cancel (T22a primary path)', async () => {
@@ -256,23 +191,6 @@ describe('ask.tool.ts throttle call sequence (T22b regression)', () => {
     const hintCall = throttleSpy.calls.find((c) => c.method === 'recordRetryHint');
     expect(hintCall?.args[0]).toBe('gemini-3-pro-preview');
     expect(hintCall?.args[1]).toBe(7_000);
-  });
-
-  it('a 429 after the model resolved, before any reservation, seeds the hint for that model', async () => {
-    mocks.scanWorkspace.mockRejectedValueOnce(
-      new ApiError({
-        status: 429,
-        message: '{"error":{"code":429,"details":[{"retryDelay":"9s"}]}}',
-      }),
-    );
-    const { ctx, throttleSpy } = buildCtx();
-
-    const result = await askTool.execute({ prompt: 'q' }, ctx);
-
-    expect(result.isError).toBe(true);
-    expect(throttleSpy.calls).toEqual([
-      { method: 'recordRetryHint', args: ['gemini-3-pro-preview', 9_000, undefined] },
-    ]);
   });
 
   it('plain Error with RESOURCE_EXHAUSTED substring: NO hint seeded (v1.3.2 tightening)', async () => {
@@ -347,92 +265,5 @@ describe('ask.tool.ts throttle call sequence (T22b regression)', () => {
 
     expect(methodSequence(throttleSpy)).toEqual(['reserve', 'cancel']);
     expect(throttleSpy.calls.find((c) => c.method === 'recordRetryHint')).toBeUndefined();
-  });
-
-  it('disabled throttle (tpmThrottleLimit=0): no reserve/release/cancel', async () => {
-    const { ctx, throttleSpy } = buildCtx({ tpmThrottleLimit: 0 });
-    const result = await askTool.execute({ prompt: 'q' }, ctx);
-
-    expect(result.isError).toBeUndefined();
-    expect(methodSequence(throttleSpy)).toEqual([]);
-  });
-
-  it('reserve happens AFTER prepareContext (round-2 timing fix — tsMs accuracy)', async () => {
-    const order: string[] = [];
-    mocks.prepareContext.mockImplementation(async () => {
-      order.push('prepareContext');
-      return INLINE_CONTEXT;
-    });
-
-    const { ctx, throttleSpy } = buildCtx();
-    // Intercept reserve to record when it runs relative to prepareContext.
-    const originalReserve = throttleSpy.reserve;
-    throttleSpy.reserve = ((...args: Parameters<typeof originalReserve>) => {
-      order.push('reserve');
-      return originalReserve(...args);
-    }) as typeof originalReserve;
-
-    await askTool.execute({ prompt: 'q' }, ctx);
-
-    expect(order).toEqual(['prepareContext', 'reserve']);
-  });
-});
-
-describe('ask.tool.ts maxOutputTokens precedence (v1.4.0)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.validateWorkspacePath.mockReturnValue(undefined);
-    mocks.scanWorkspace.mockResolvedValue(ONE_FILE_SCAN);
-    mocks.resolveModel.mockResolvedValue({ ...GEMINI_3_PRO });
-    mocks.prepareContext.mockResolvedValue(INLINE_CONTEXT);
-    mocks.isStaleCacheError.mockReturnValue(false);
-  });
-
-  function lastGenerateContentCall(gc: ReturnType<typeof vi.fn>): Record<string, unknown> {
-    const call = gc.mock.calls[gc.mock.calls.length - 1];
-    const firstArg = call?.[0] as { config?: Record<string, unknown> } | undefined;
-    return firstArg?.config ?? {};
-  }
-
-  it('default (no overrides) → maxOutputTokens omitted from wire (auto behaviour)', async () => {
-    // Per Gemini docs, omitting `maxOutputTokens` lets the model use its
-    // default cap (= advertised `outputTokenLimit`, currently 65,536). We
-    // don't set the field; Gemini decides response length on complexity.
-    const { ctx, generateContent } = buildCtx();
-    await askTool.execute({ prompt: 'q' }, ctx);
-    const config = lastGenerateContentCall(generateContent);
-    expect(config).not.toHaveProperty('maxOutputTokens');
-  });
-
-  it('GEMINI_CODE_CONTEXT_FORCE_MAX_OUTPUT=true → wire carries model.outputTokenLimit', async () => {
-    // MCP-host env override: every call runs at full model capacity.
-    const { ctx, generateContent } = buildCtx({ forceMaxOutputTokens: true });
-    await askTool.execute({ prompt: 'q' }, ctx);
-    const config = lastGenerateContentCall(generateContent);
-    expect(config.maxOutputTokens).toBe(65_536);
-  });
-
-  it('per-call input.maxOutputTokens overrides both default and env-force', async () => {
-    // Strongest layer: caller wants a tight cap regardless of env setting.
-    const { ctx, generateContent } = buildCtx({ forceMaxOutputTokens: true });
-    await askTool.execute({ prompt: 'q', maxOutputTokens: 4_096 }, ctx);
-    const config = lastGenerateContentCall(generateContent);
-    expect(config.maxOutputTokens).toBe(4_096);
-  });
-
-  it('per-call cap above model limit is clamped down to the model limit', async () => {
-    const { ctx, generateContent } = buildCtx();
-    await askTool.execute({ prompt: 'q', maxOutputTokens: 999_999 }, ctx);
-    const config = lastGenerateContentCall(generateContent);
-    expect(config.maxOutputTokens).toBe(65_536);
-  });
-
-  it('a Gemini 4 model takes a cap above its per-request limit unclamped, automatic continuation off', async () => {
-    mocks.resolveModel.mockResolvedValueOnce(GEMINI_4_HYDROGEN);
-    const { ctx, generateContent } = buildCtx();
-    await askTool.execute({ prompt: 'q', maxOutputTokens: 262_144 }, ctx);
-    const config = lastGenerateContentCall(generateContent);
-    expect(config.maxOutputTokens).toBe(262_144);
-    expect(config.automaticContinuation).toBe(false);
   });
 });

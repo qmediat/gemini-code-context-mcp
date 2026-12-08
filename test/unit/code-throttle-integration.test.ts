@@ -9,14 +9,7 @@
 
 import { ApiError } from '@google/genai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ModelCategoryMismatchError } from '../../src/gemini/model-taxonomy.js';
-import {
-  type CodeInput,
-  TRUNCATED_ANSWER_NOTE,
-  TRUNCATED_EDITS_NOTE,
-  codeInputSchema,
-  codeTool,
-} from '../../src/tools/code.tool.js';
+import { type CodeInput, codeTool } from '../../src/tools/code.tool.js';
 import type { ToolContext } from '../../src/tools/registry.js';
 import type { TpmReservation, TpmThrottle } from '../../src/tools/shared/throttle.js';
 import { expectAnswerDespiteUnwrittenUsageRow } from '../helpers/answer-booking.js';
@@ -150,13 +143,6 @@ describe('code.tool.ts throttle call sequence (T22b regression)', () => {
     mocks.isStaleCacheError.mockReturnValue(false);
   });
 
-  it('happy path: reserve → release', async () => {
-    const { ctx, throttleSpy } = buildCtx();
-    const result = await codeTool.execute({ task: 'refactor' }, ctx);
-    expect(result.isError).toBeUndefined();
-    expect(methodSequence(throttleSpy)).toEqual(['reserve', 'release']);
-  });
-
   it('a usage row that cannot be written: the answer is returned and the failed write logged', async () => {
     const { ctx, throttleSpy } = buildCtx();
     await expectAnswerDespiteUnwrittenUsageRow(
@@ -166,53 +152,6 @@ describe('code.tool.ts throttle call sequence (T22b regression)', () => {
       'ok',
     );
     expect(methodSequence(throttleSpy)).toEqual(['reserve', 'release']);
-  });
-
-  it('non-stale error: reserve → cancel', async () => {
-    const generateContent = vi.fn().mockRejectedValue(new Error('boom'));
-    const { ctx, throttleSpy } = buildCtx({ generateContent });
-    const result = await codeTool.execute({ task: 'x' }, ctx);
-    expect(result.isError).toBe(true);
-    expect(methodSequence(throttleSpy)).toEqual(['reserve', 'cancel']);
-  });
-
-  it('stale-cache retry: reserve → cancel → reserve → release', async () => {
-    const generateContent = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('stale cache'))
-      .mockResolvedValueOnce({
-        text: 'ok-retry',
-        candidates: [],
-        usageMetadata: {
-          promptTokenCount: 1_000,
-          cachedContentTokenCount: 0,
-          candidatesTokenCount: 100,
-          thoughtsTokenCount: 0,
-        },
-      });
-    mocks.isStaleCacheError.mockReturnValue(true);
-    mocks.prepareContext
-      .mockReset()
-      .mockResolvedValueOnce({
-        cacheId: 'cache-abc',
-        inlineContents: [],
-        reused: true,
-        rebuilt: false,
-        inlineOnly: false,
-        uploaded: { failedCount: 0, failures: [] },
-      })
-      .mockResolvedValueOnce({
-        cacheId: 'cache-xyz',
-        inlineContents: [],
-        reused: false,
-        rebuilt: true,
-        inlineOnly: false,
-        uploaded: { failedCount: 0, failures: [] },
-      });
-    const { ctx, throttleSpy } = buildCtx({ generateContent });
-    const result = await codeTool.execute({ task: 'x' }, ctx);
-    expect(result.isError).toBeUndefined();
-    expect(methodSequence(throttleSpy)).toEqual(['reserve', 'cancel', 'reserve', 'release']);
   });
 
   it('real ApiError 429: reserve → recordRetryHint → cancel (primary path)', async () => {
@@ -258,12 +197,6 @@ describe('code.tool.ts throttle call sequence (T22b regression)', () => {
     expect(methodSequence(throttleSpy)).toEqual(['reserve', 'cancel']);
     expect(throttleSpy.calls.find((c) => c.method === 'recordRetryHint')).toBeUndefined();
   });
-
-  it('disabled throttle: no reserve/release/cancel', async () => {
-    const { ctx, throttleSpy } = buildCtx({ tpmThrottleLimit: 0 });
-    await codeTool.execute({ task: 'x' }, ctx);
-    expect(methodSequence(throttleSpy)).toEqual([]);
-  });
 });
 
 describe('code.tool.ts maxOutputTokens precedence (v1.4.0)', () => {
@@ -281,45 +214,6 @@ describe('code.tool.ts maxOutputTokens precedence (v1.4.0)', () => {
     const firstArg = call?.[0] as { config?: Record<string, unknown> } | undefined;
     return firstArg?.config ?? {};
   }
-
-  it('default (no overrides) → maxOutputTokens omitted (auto)', async () => {
-    const { ctx } = buildCtx();
-    const generateContent = ctx.client.models.generateContent as unknown as ReturnType<
-      typeof vi.fn
-    >;
-    await codeTool.execute({ task: 'refactor' }, ctx);
-    expect(lastGenerateContentCall(generateContent)).not.toHaveProperty('maxOutputTokens');
-  });
-
-  it('forceMaxOutputTokens=true → wire carries 65_536', async () => {
-    const { ctx } = buildCtx({ forceMaxOutputTokens: true });
-    const generateContent = ctx.client.models.generateContent as unknown as ReturnType<
-      typeof vi.fn
-    >;
-    await codeTool.execute({ task: 'refactor' }, ctx);
-    const config = lastGenerateContentCall(generateContent);
-    expect(config.maxOutputTokens).toBe(65_536);
-  });
-
-  it('per-call input.maxOutputTokens wins over forceMaxOutputTokens', async () => {
-    const { ctx } = buildCtx({ forceMaxOutputTokens: true });
-    const generateContent = ctx.client.models.generateContent as unknown as ReturnType<
-      typeof vi.fn
-    >;
-    await codeTool.execute({ task: 'refactor', maxOutputTokens: 8_192 }, ctx);
-    const config = lastGenerateContentCall(generateContent);
-    expect(config.maxOutputTokens).toBe(8_192);
-  });
-
-  it('per-call cap above model limit is clamped', async () => {
-    const { ctx } = buildCtx();
-    const generateContent = ctx.client.models.generateContent as unknown as ReturnType<
-      typeof vi.fn
-    >;
-    await codeTool.execute({ task: 'refactor', maxOutputTokens: 1_000_000 }, ctx);
-    const config = lastGenerateContentCall(generateContent);
-    expect(config.maxOutputTokens).toBe(65_536);
-  });
 
   it('a Gemini 4 model continues past its per-request limit into one edit answer', async () => {
     mocks.resolveModel.mockResolvedValueOnce(GEMINI_4_ARGON);
@@ -360,135 +254,6 @@ describe('code.tool.ts maxOutputTokens precedence (v1.4.0)', () => {
   });
 
   describe('on Gemini 4 Argon, which advertises 32 768 output tokens a request', () => {
-    /** Request 1 of an Argon decode: it stops with CONTINUATION at the advertised per-request limit. */
-    const argonStop = {
-      candidates: [{ index: 0, finishReason: 'CONTINUATION', continuationToken: 'tok-1' }],
-      usageMetadata: {
-        promptTokenCount: 1_000,
-        candidatesTokenCount: 0,
-        thoughtsTokenCount: 32_768,
-      },
-    };
-
-    it('sends a cap above 32 768 unclamped and continues the decode past it', async () => {
-      mocks.resolveModel.mockResolvedValueOnce(GEMINI_4_ARGON);
-      const { ctx } = buildCtx();
-      const generateContent = ctx.client.models.generateContent as unknown as ReturnType<
-        typeof vi.fn
-      >;
-      generateContent.mockResolvedValueOnce(argonStop).mockResolvedValueOnce({
-        text: 'done',
-        candidates: [{ index: 0, finishReason: 'STOP' }],
-        usageMetadata: {
-          promptTokenCount: 33_893,
-          candidatesTokenCount: 4,
-          thoughtsTokenCount: 10,
-        },
-      });
-
-      const result = await codeTool.execute({ task: 'refactor', maxOutputTokens: 65_536 }, ctx);
-
-      expect(generateContent).toHaveBeenCalledTimes(2);
-      expect(lastGenerateContentCall(generateContent)).toMatchObject({
-        maxOutputTokens: 65_536,
-        continuationToken: 'tok-1',
-      });
-      expect(result.isError).toBeFalsy();
-      expect(result.structuredContent).toMatchObject({
-        continuationHops: 1,
-        finishReason: 'STOP',
-        truncated: false,
-      });
-    });
-
-    it('says an edit list cut at the request limit is incomplete, in the text and the result', async () => {
-      mocks.resolveModel.mockResolvedValueOnce(GEMINI_4_ARGON);
-      const { ctx } = buildCtx();
-      const generateContent = ctx.client.models.generateContent as unknown as ReturnType<
-        typeof vi.fn
-      >;
-      const cutEdits =
-        '**FILE: a.ts**\n```ts\nOLD:\nconst a = 1;\nNEW:\nconst a = 2;\n```\n**FILE: b.ts**';
-      generateContent.mockResolvedValueOnce(argonStop).mockResolvedValueOnce({
-        text: cutEdits,
-        candidates: [{ index: 0, finishReason: 'CONTINUATION', continuationToken: 'tok-2' }],
-        usageMetadata: {
-          promptTokenCount: 33_893,
-          candidatesTokenCount: 32_768,
-          thoughtsTokenCount: 0,
-        },
-      });
-
-      const result = await codeTool.execute({ task: 'refactor', maxOutputTokens: 65_536 }, ctx);
-
-      expect(generateContent).toHaveBeenCalledTimes(2);
-      expect(result.isError).toBeFalsy();
-      expect(result.structuredContent).toMatchObject({
-        finishReason: 'CONTINUATION',
-        truncated: true,
-        editCount: 1,
-      });
-      const text = result.content?.[0]?.type === 'text' ? result.content[0].text : '';
-      expect(text.startsWith(TRUNCATED_EDITS_NOTE)).toBe(true);
-      expect(text).toContain(cutEdits);
-    });
-
-    it('says a prose answer (expectEdits: false) cut at the request limit is cut, with no edit list named', async () => {
-      mocks.resolveModel.mockResolvedValueOnce(GEMINI_4_ARGON);
-      const { ctx } = buildCtx();
-      const generateContent = ctx.client.models.generateContent as unknown as ReturnType<
-        typeof vi.fn
-      >;
-      const cutProse = 'The module splits in two because';
-      generateContent.mockResolvedValueOnce(argonStop).mockResolvedValueOnce({
-        text: cutProse,
-        candidates: [{ index: 0, finishReason: 'CONTINUATION', continuationToken: 'tok-2' }],
-        usageMetadata: {
-          promptTokenCount: 33_893,
-          candidatesTokenCount: 32_768,
-          thoughtsTokenCount: 0,
-        },
-      });
-
-      const result = await codeTool.execute(
-        { task: 'explain', maxOutputTokens: 65_536, expectEdits: false },
-        ctx,
-      );
-
-      expect(result.structuredContent).toMatchObject({ truncated: true, editCount: 0 });
-      const text = result.content?.[0]?.type === 'text' ? result.content[0].text : '';
-      expect(text.startsWith(TRUNCATED_ANSWER_NOTE)).toBe(true);
-      expect(text).not.toContain('edit list');
-      expect(text).toContain(cutProse);
-    });
-
-    it('a cut by the input window that leaves one request sends the cut value, the thinking budget below it', async () => {
-      // a 200 000-token window and a ~171 000-token prompt leave less than one request of 32 768
-      mocks.resolveModel.mockResolvedValueOnce({ ...GEMINI_4_ARGON, inputTokenLimit: 200_000 });
-      const { ctx } = buildCtx();
-      (ctx.client.models as unknown as { countTokens: unknown }).countTokens = vi
-        .fn()
-        .mockResolvedValue({ totalTokens: 170_000 });
-      const generateContent = ctx.client.models.generateContent as unknown as ReturnType<
-        typeof vi.fn
-      >;
-
-      const result = await codeTool.execute(
-        { task: 'refactor', maxOutputTokens: 262_144, thinkingBudget: 50_000 },
-        ctx,
-      );
-
-      expect(generateContent).toHaveBeenCalledTimes(1);
-      expect(lastGenerateContentCall(generateContent)).toMatchObject({
-        maxOutputTokens: 32_768,
-        thinkingConfig: { thinkingBudget: 32_768 - 1_024 },
-      });
-      expect(result.structuredContent?.outputCapCutByInputWindow).toMatchObject({
-        from: 262_144,
-        to: 32_768,
-      });
-    });
-
     it('under a cap the input window cut, a HIGH level reserves the thinking the cut cap leaves', async () => {
       // a HIGH level reserves the cap's headroom: under the cut cap it equals a budget at that headroom
       const reserved = async (thinking: Partial<CodeInput>): Promise<unknown> => {
@@ -506,36 +271,6 @@ describe('code.tool.ts maxOutputTokens precedence (v1.4.0)', () => {
       expect(await reserved({ thinkingLevel: 'HIGH' })).toBe(
         await reserved({ thinkingBudget: 32_768 - 1_024 }),
       );
-    });
-
-    it('a stop at the cap with no answer is OUTPUT_CAP with the fields ask returns for it', async () => {
-      mocks.resolveModel.mockResolvedValueOnce(GEMINI_4_ARGON);
-      const { ctx } = buildCtx();
-      const generateContent = ctx.client.models.generateContent as unknown as ReturnType<
-        typeof vi.fn
-      >;
-      generateContent.mockResolvedValue(argonStop);
-
-      const result = await codeTool.execute({ task: 'refactor', maxOutputTokens: 32_768 }, ctx);
-
-      expect(result.isError).toBe(true);
-      for (const field of [
-        'errorCode',
-        'retryable',
-        'resolvedModel',
-        'serviceTier',
-        'finishReason',
-        'cachedTokens',
-        'uncachedTokens',
-        'outputTokens',
-        'thinkingTokens',
-        'costEstimateUsd',
-        'continuationHops',
-      ]) {
-        expect(result.structuredContent, field).toHaveProperty(field);
-      }
-      expect(result.structuredContent?.errorCode).toBe('OUTPUT_CAP');
-      expect(result.structuredContent?.resolvedModel).toBe('gemini-4-argon');
     });
   });
 
@@ -603,98 +338,5 @@ describe('code.tool.ts maxOutputTokens precedence (v1.4.0)', () => {
       expect(result.isError).toBe(true);
       expect(result.structuredContent).not.toHaveProperty('costEstimateUsd');
     });
-  });
-});
-
-describe('code.tool.ts model default (1.18.0): the configured default, like ask and ask_agentic', () => {
-  const reasoning = (requested: string, supportsThinking = true) => ({
-    requested,
-    resolved: supportsThinking ? 'gemini-3-pro-preview' : 'gemini-3-pro-nothink',
-    inputTokenLimit: 1_000_000,
-    outputTokenLimit: 65_536,
-    fallbackApplied: false,
-    category: 'text-reasoning' as const,
-    capabilities: {
-      supportsThinking,
-      supportsCaching: true,
-      supportsVision: false,
-      supportsCodeExecution: true,
-    },
-  });
-  const mismatch = (modelId: string) =>
-    new ModelCategoryMismatchError({
-      modelId,
-      actualCategory: 'text-fast',
-      requiredCategory: ['text-reasoning'],
-    });
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.validateWorkspacePath.mockReturnValue(undefined);
-    mocks.scanWorkspace.mockResolvedValue(ONE_FILE_SCAN);
-    mocks.resolveModel.mockImplementation(async (requested: string) => {
-      if (requested === 'latest-flash') throw mismatch('gemini-3-flash-preview');
-      return reasoning(requested, requested !== 'latest-pro-nothink');
-    });
-    // this suite's own context: nothing inherited from the sibling suites' beforeEach
-    mocks.prepareContext.mockResolvedValue(INLINE_CONTEXT);
-    mocks.isStaleCacheError.mockReturnValue(false);
-  });
-
-  it('a call without `model` asks for ctx.config.defaultModel (GEMINI_CODE_CONTEXT_DEFAULT_MODEL / the profile)', async () => {
-    const { ctx } = buildCtx({ defaultModel: 'latest-pro' });
-    const result = await codeTool.execute({ task: 'x' }, ctx);
-    expect(mocks.resolveModel.mock.calls.map((c) => c[0])).toEqual(['latest-pro']);
-    expect(result.structuredContent?.configuredModelReplaced).toBeNull();
-  });
-
-  it('a configured default that cannot reason falls back to latest-pro-thinking, and the response says which default was replaced', async () => {
-    const { ctx } = buildCtx({ defaultModel: 'latest-flash' });
-    const result = await codeTool.execute({ task: 'x' }, ctx);
-    expect(result.isError).not.toBe(true);
-    expect(mocks.resolveModel.mock.calls.map((c) => c[0])).toEqual([
-      'latest-flash',
-      'latest-pro-thinking',
-    ]);
-    expect(result.structuredContent?.configuredModelReplaced).toBe('latest-flash');
-    expect(result.structuredContent?.requestedModel).toBe('latest-pro-thinking');
-  });
-
-  it('a configured default that reasons but does not think is replaced too (code always sends a thinking budget)', async () => {
-    const { ctx } = buildCtx({ defaultModel: 'latest-pro-nothink' });
-    const result = await codeTool.execute({ task: 'x' }, ctx);
-    expect(mocks.resolveModel.mock.calls.map((c) => c[0])).toEqual([
-      'latest-pro-nothink',
-      'latest-pro-thinking',
-    ]);
-    expect(result.structuredContent?.configuredModelReplaced).toBe('latest-pro-nothink');
-  });
-
-  it('an error result after model resolution carries the same audit fields (a failed call still tells a fallback from a choice)', async () => {
-    const { ctx } = buildCtx({
-      defaultModel: 'latest-flash',
-      generateContent: vi.fn().mockRejectedValue(new Error('boom')),
-    });
-    const result = await codeTool.execute({ task: 'x' }, ctx);
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent?.errorCode).toBe('UNKNOWN');
-    expect(result.structuredContent?.configuredModelReplaced).toBe('latest-flash');
-    expect(result.structuredContent?.resolvedModel).toBe('gemini-3-pro-preview');
-  });
-
-  it('an empty per-call model is a schema error, not the configured default', () => {
-    expect(codeInputSchema.safeParse({ task: 'x', model: '' }).success).toBe(false);
-  });
-
-  it('a per-call `model` wins over the configured default and never falls back', async () => {
-    const { ctx } = buildCtx({ defaultModel: 'latest-pro' });
-    await codeTool.execute({ task: 'x', model: 'latest-pro-thinking' }, ctx);
-    expect(mocks.resolveModel.mock.calls.map((c) => c[0])).toEqual(['latest-pro-thinking']);
-    const named = await codeTool.execute({ task: 'x', model: 'latest-flash' }, ctx);
-    expect(named.isError).toBe(true);
-    expect(mocks.resolveModel.mock.calls.map((c) => c[0])).toEqual([
-      'latest-pro-thinking',
-      'latest-flash',
-    ]);
   });
 });

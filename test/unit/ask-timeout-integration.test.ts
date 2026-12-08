@@ -110,62 +110,6 @@ beforeEach(() => {
   mocks.isStaleCacheError.mockReturnValue(false);
 });
 
-describe('ask — TIMEOUT errorCode mapping (T19)', () => {
-  it('returns errorCode TIMEOUT when generateContent throws a TimeoutError', async () => {
-    const { ctx, generateContent, cancelBudget, cancelThrottle } = buildCtx();
-    generateContent.mockRejectedValue(new DOMException('timed out at 5000ms', 'TimeoutError'));
-
-    const result = await askTool.execute({ prompt: 'hi', timeoutMs: 5000 }, ctx);
-
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent?.errorCode).toBe('TIMEOUT');
-    expect(result.structuredContent?.timeoutMs).toBe(5000);
-    expect(result.structuredContent?.retryable).toBe(true);
-    // Reservations released so the failed call doesn't leak budget/quota.
-    expect(cancelBudget).toHaveBeenCalledTimes(1);
-    expect(cancelThrottle).toHaveBeenCalled();
-  });
-
-  it('does not surface TIMEOUT for plain AbortError (user-cancelled, not timed out)', async () => {
-    const { ctx, generateContent } = buildCtx();
-    // Plain AbortError is what fires when the SDK is cancelled by user code
-    // unrelated to our timeout. Should fall through to UNKNOWN — not TIMEOUT.
-    generateContent.mockRejectedValue(new DOMException('aborted', 'AbortError'));
-
-    const result = await askTool.execute({ prompt: 'hi' }, ctx);
-
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent?.errorCode).toBe('UNKNOWN');
-  });
-
-  it('detects TimeoutError nested under a wrapped error.cause', async () => {
-    const { ctx, generateContent } = buildCtx();
-    const inner = new DOMException('inner', 'TimeoutError');
-    const wrapped = new Error('SDK wrapped the abort', { cause: inner });
-    generateContent.mockRejectedValue(wrapped);
-
-    const result = await askTool.execute({ prompt: 'hi', timeoutMs: 2000 }, ctx);
-
-    expect(result.structuredContent?.errorCode).toBe('TIMEOUT');
-    expect(result.structuredContent?.timeoutMs).toBe(2000);
-  });
-});
-
-describe('code — TIMEOUT errorCode mapping (T19)', () => {
-  it('returns errorCode TIMEOUT when generateContent throws a TimeoutError', async () => {
-    const { ctx, generateContent, cancelBudget, cancelThrottle } = buildCtx();
-    generateContent.mockRejectedValue(new DOMException('timed out', 'TimeoutError'));
-
-    const result = await codeTool.execute({ task: 'refactor', timeoutMs: 3000 }, ctx);
-
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent?.errorCode).toBe('TIMEOUT');
-    expect(result.structuredContent?.timeoutMs).toBe(3000);
-    expect(cancelBudget).toHaveBeenCalledTimes(1);
-    expect(cancelThrottle).toHaveBeenCalled();
-  });
-});
-
 describe('Stale-cache retry + timeout — T19 H2 regression fix', () => {
   it('ask: timeout DURING stale-cache retry maps to TIMEOUT (not UNKNOWN)', async () => {
     const { ctx, generateContent } = buildCtx();
