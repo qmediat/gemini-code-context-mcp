@@ -1,36 +1,49 @@
 name: CI
 
+# A pull request and a push to main run one job on Node 24 — the Node the release workflow verifies and publishes on:
+# the checks of the whole tree (versions, addresses, lint, types, build, audit), the golden scenario (every tool on
+# recorded Gemini traffic, whatever changed) and the tests the change reaches (`vitest --changed`: every test file
+# that imports a changed file, directly or through others; a change to package.json, package-lock.json, the Vitest
+# config, scripts/ or test/fixtures/ runs them all — vitest.config.ts). The whole suite on every Node version the
+# package supports: full.yml, weekly and on demand; on Node 24 before every release (release.yml).
+
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
+  push:
     branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test on Node ${{ matrix.node }}
+  check:
+    name: Check on Node 24
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node: [22, 24]
-      fail-fast: false
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # the baseline ratchet of `npm run lint` compares with the base branch
+          fetch-depth: 0 # the baseline ratchet of `npm run lint` and `vitest --changed` compare with the base
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run check:supports # README "Supports", server.json and package-lock.json must name this package version
       - run: npm run check:addresses # every email address in a tracked text file is in qmediat.io
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run test:golden
+      - name: The tests the change reaches
+        env:
+          # a pull request: its merge commit against the base branch; a push: against the commit main was on before it
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        # Vitest reads an unknown ref as "nothing changed" and passes: a base git cannot resolve fails here
+        run: |
+          git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "::error::base $BASE is not a commit here"; exit 1; }
+          npx vitest run --changed "$BASE" --passWithNoTests
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
+

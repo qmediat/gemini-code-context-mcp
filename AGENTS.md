@@ -8,7 +8,8 @@ This is a public open-source repository: everything written here ships with the 
 |---|---|
 | Install | `npm install` |
 | Build | `npm run build` |
-| Check before a commit | `npm run lint && npm run typecheck && npm test` |
+| Check before a commit | `npm run lint && npm run typecheck && npm run test:golden && npm run test:changed` — the golden scenario and the tests the uncommitted change reaches |
+| The whole suite | `npm test` — CI runs it weekly, on demand and before a release; a pull request's CI runs the golden and the tests its diff reaches |
 | README "Supports", `server.json` and `package-lock.json` against the package version | `npm run check:supports` |
 | Every address-shaped text in a tracked file in an allowed domain or its subdomain, else in `REPOSITORY_ADDRESSES` | `npm run check:addresses` |
 | Run the local build | `node ./dist/index.js` |
@@ -50,5 +51,6 @@ never see this. Any of these avoids it:
 | Examples in docs | Generic placeholders (`/path/to/...`, `your-org/your-repo`) unless the example is `@qmediat.io/...` |
 | TypeScript | Strict, no `any`, no default exports |
 | A user-visible change | One CHANGELOG.md entry (the release notes come from it) |
+| Tests | One golden scenario (`test/golden/`) holds the rest; a new test only reproduces a fixed serious bug or checks a verdict (money, stored data, a publication, security); otherwise a pull request adds no net test lines — CONTRIBUTING.md, *Tests* |
 | Addresses | The addresses this repository publishes for the project are in `qmediat.io` (`contact@`, `security@`, `dev@`); the qmediat team's commits are authored as `dev@qmediat.io`, a contributor's with their own address; no personal or account address in any file; a file that must show other address-shaped text (a git remote with a user, an image name with a scale suffix) adds an exact (file, address) entry to `REPOSITORY_ADDRESSES` in `scripts/check-addresses.mjs` (`npm run check:addresses` enforces it) |
 | A release | README "Supports", `server.json` and `package-lock.json` name the new version; the release check fails when one differs |
