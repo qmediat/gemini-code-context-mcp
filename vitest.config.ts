@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
@@ -17,5 +17,13 @@ export default defineConfig({
     // ceiling produced flaky `release.yml` failures (v1.7.0 release run lost
     // provenance attestation as a result).
     testTimeout: 30_000,
+    // `vitest --changed <ref>` (CI on a pull request) follows import edges only. A change to the lockfile, to a script
+    // a test spawns or to a fixture a test reads reaches tests through no import: it runs the whole suite.
+    forceRerunTriggers: [
+      ...configDefaults.forceRerunTriggers,
+      '**/package-lock.json',
+      '**/scripts/**',
+      '**/test/fixtures/**',
+    ],
   },
 });
