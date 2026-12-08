@@ -72,7 +72,15 @@ const REASONING_4: PricingEntry = {
 };
 
 const DEFAULT_PRICING: Readonly<Record<string, PricingEntry>> = {
+  // Read 2026-12-08. Flat: the page lists no dated change and no > 200k-token tier. Below the text-reasoning bound in
+  // every component (the 3.x Pro previews' 4 / 18 / 0.4, Carbon's 20 output from 2026-12-01).
+  'gemini-4-neon': {
+    inputPerMillion: 3,
+    outputPerMillion: 15,
+    cachedInputPerMillion: 0.15,
+  },
   'gemini-4-carbon': REASONING_4,
+  // From 2026-12-15 Google routes `gemini-4-argon` to `gemini-4-carbon`, billed at Carbon's rates: this row's.
   'gemini-4-argon': REASONING_4,
   // Read 2026-11-14 (as Carbon's row). Flat: the page lists no dated change. Its cached rate is 0.075 on the page — 5 % of the input
   // rate, not the Flash line's 10 %.

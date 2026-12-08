@@ -3,13 +3,16 @@
  * share before `prepareContext`.
  */
 
+import { GEMINI_4_CODENAMES } from '../gemini/model-taxonomy.js';
 import type { ResolvedModel } from '../types.js';
 import { logger } from '../utils/logger.js';
 import type { ProgressEmitter } from '../utils/progress.js';
 
+/** The Gemini 4 model ids (`gemini-4-argon`, …), from the one list of codenames. */
+const GEMINI_4_IDS = GEMINI_4_CODENAMES.map((name) => `\`gemini-4-${name}\``).join(', ');
+
 /** What `'explicit'` turns into when it cannot be honoured — appended to `ask` / `code`'s `cachingMode` description. */
-export const CACHING_MODE_FALLBACK_DESCRIPTION =
-  " A model without `createCachedContent` (the Gemini 4 models: `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`) runs `'explicit'` as `'implicit'`; when the Context Cache cannot be built or recorded, the files go without a cache; either way the response says what ran in `cachingMode` and why in `cachingModeNote`.";
+export const CACHING_MODE_FALLBACK_DESCRIPTION = ` A model without \`createCachedContent\` (the Gemini 4 models: ${GEMINI_4_IDS}) runs \`'explicit'\` as \`'implicit'\`; when the Context Cache cannot be built or recorded, the files go without a cache; either way the response says what ran in \`cachingMode\` and why in \`cachingModeNote\`.`;
 
 /** The caching mode a call runs with, and why it differs from the one requested. */
 export interface CachingModeChoice {

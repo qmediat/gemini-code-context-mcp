@@ -40,7 +40,7 @@ Use gemini-code-context.ask to summarize this codebase
 | | |
 |---|---|
 | Works in | Claude Code · Claude Desktop · Cursor |
-| Models | Gemini 4 Carbon, Argon, Hydrogen · Gemini 3.x and 2.5 Pro, Flash, Flash-Lite |
+| Models | Gemini 4 Neon, Carbon, Hydrogen, Argon (deprecated: Google serves Carbon for it from 2026-12-15) · Gemini 3.x and 2.5 Pro, Flash, Flash-Lite |
 | Sign-in | Gemini API key · Vertex AI |
 
 ## Docs

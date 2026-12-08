@@ -2,7 +2,7 @@
 
 Gemini API is pay-as-you-go. This server's whole pitch is making it cheaper by caching. Here's how billing actually works and what knobs you have.
 
-> **Rates read 2026-10-16** (the Gemini 4 Carbon and Hydrogen rows: 2026-11-14) from [Google's pricing page](https://ai.google.dev/gemini-api/docs/pricing) (Standard tier). Google changes prices; cross-check there. `GEMINI_PRICING_OVERRIDES` (see [configuration.md](configuration.md)) replaces a row at run time without a release.
+> **Rates read 2026-10-16** (the Gemini 4 Carbon and Hydrogen rows: 2026-11-14; the Gemini 4 Neon row: 2026-12-08) from [Google's pricing page](https://ai.google.dev/gemini-api/docs/pricing) (Standard tier). Google changes prices; cross-check there. `GEMINI_PRICING_OVERRIDES` (see [configuration.md](configuration.md)) replaces a row at run time without a release.
 
 ## The estimator's rates
 
@@ -15,6 +15,7 @@ never settles above its reservation.
 
 | Model | Rate | From |
 |---|---|---|
+| `gemini-4-neon` | 3 / 15 / 0.15 | |
 | `gemini-4-carbon`, `gemini-4-argon` | 2 / 10 / 0.1 | through 2026-11-30 |
 | | 4 / 20 / 0.2 | 2026-12-01 |
 | `gemini-4-hydrogen` | 1.5 / 7.5 / 0.075 | |
@@ -28,6 +29,9 @@ never settles above its reservation.
 | `gemini-3.1-flash-lite`, `gemini-3.1-flash-lite-preview` | 0.25 / 1.5 / 0.025 | |
 | `gemini-2.5-flash` | 0.3 / 2.5 / 0.03 | |
 | `gemini-2.5-flash-lite` | 0.1 / 0.4 / 0.01 | |
+
+`gemini-4-argon` is deprecated: from 2026-12-15 Google serves `gemini-4-carbon` for it, billed at Carbon's rates —
+the rates its own row above already carries.
 
 Rules the estimator keeps, so a daily budget stays an upper bound:
 
