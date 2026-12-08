@@ -7,13 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-12-08
+
 ### Added
 
 - Gemini 4 Neon (`gemini-4-neon`, GA 2026-11-18): a premium reasoning model beside Carbon and Argon, with thinking
   (`LOW`, `MEDIUM`, `HIGH` — its default — and `XHIGH`), a 1,048,576-token window, long decode, and implicit caching
   only (`cachingMode: 'explicit'` runs implicit on it and says so). Until now it was `unknown`: no alias picked it and
   an explicit id failed the category check of `ask` / `code`. Rates: 3 / 15 / 0.15 USD per 1M input / output / cached
-  tokens, flat (pricing page read 2026-12-08); the reasoning tier's bound for an unpriced id does not change.
+  tokens, flat (pricing page read 2026-12-08); the reasoning tier's bound for an unpriced id does not change. A long
+  decode at `XHIGH` on Neon is not measured to finish: two of two runs on a 68,839-token prompt ended with `terminated`
+  on the continuation request ([`docs/KNOWN-DEFICITS.md`](docs/KNOWN-DEFICITS.md)); `HIGH` answered in one request.
 
 ### Changed
 
@@ -1996,7 +2000,8 @@ Integration-test-surfaced and review-surfaced fixes landed before the v1.0.0 rel
 - MIME type simplified to `text/plain` for all files.
 - Unit test coverage gaps for cache-manager / files-uploader / ttl-watcher / profile-loader / parseEdits tracked in [`docs/FOLLOW-UP-PRS.md`](docs/FOLLOW-UP-PRS.md).
 
-[Unreleased]: https://github.com/qmediat/gemini-code-context-mcp/compare/v1.25.1...HEAD
+[Unreleased]: https://github.com/qmediat/gemini-code-context-mcp/compare/v1.26.0...HEAD
+[1.26.0]: https://github.com/qmediat/gemini-code-context-mcp/compare/v1.25.1...v1.26.0
 [1.25.1]: https://github.com/qmediat/gemini-code-context-mcp/compare/v1.25.0...v1.25.1
 [1.25.0]: https://github.com/qmediat/gemini-code-context-mcp/compare/v1.24.0...v1.25.0
 [1.24.0]: https://github.com/qmediat/gemini-code-context-mcp/compare/v1.23.1...v1.24.0
