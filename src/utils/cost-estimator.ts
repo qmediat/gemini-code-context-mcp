@@ -73,7 +73,7 @@ const REASONING_4: PricingEntry = {
 
 const DEFAULT_PRICING: Readonly<Record<string, PricingEntry>> = {
   // Read 2026-12-08. Flat: the page lists no dated change and no > 200k-token tier. Below the text-reasoning bound in
-  // every component (the 3.x Pro previews' 4 / 18 / 0.4, Carbon's 20 output from 2026-12-01): that bound is unchanged.
+  // every component (the 3.x Pro previews' 4 / 18 / 0.4, Carbon's 20 output from 2026-12-01).
   'gemini-4-neon': {
     inputPerMillion: 3,
     outputPerMillion: 15,

@@ -19,7 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **What the aliases resolve to, when your key lists Neon.** `latest-pro`, `latest-pro-thinking` (the server's
   default) and `latest-vision` → `gemini-4-neon` (was `gemini-4-carbon`): the later codename ranks first. Neon
-  costs 3 / 15 USD per 1M against Carbon's 4 / 20. Pass `model: 'gemini-4-carbon'` to keep the previous one.
+  costs 3 / 15 USD per 1M against Carbon's 4 / 20, and thinks at `HIGH` when no level is sent where Carbon thinks at
+  `MEDIUM`: a default call thinks more and reaches the output cap sooner. A `thinkingBudget` (what `code` sends when no
+  level is given) is accepted by Neon. Pass `model: 'gemini-4-carbon'` to keep the previous one.
 - `code` takes `thinkingLevel: 'XHIGH'` (it refused it up front): Neon, a reasoning-tier model, takes it. On a model
   that does not (Argon, Carbon, the 3.x models), Gemini answers with a 400 that names the level, as for any level a
   model does not support.

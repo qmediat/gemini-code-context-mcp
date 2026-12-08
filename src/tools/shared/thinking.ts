@@ -181,7 +181,7 @@ function capRemedy(cap: CapThatRan, cut: InputWindowCut | null): string {
 
 /**
  * A call that ended at the output cap with no answer: the model's thinking used the cap (thinking tokens count
- * against `maxOutputTokens`, and Gemini 4 Carbon / Hydrogen and the 3.x Pro models think without being asked), in
+ * against `maxOutputTokens`, and Gemini 4 Carbon / Hydrogen / Neon and the 3.x Pro models think without being asked), in
  * one request (`MAX_TOKENS`) or over a long decode stopped at its limits (`CONTINUATION`). The message names the
  * cause and the remedy that fits the cap that ran and the cut the input window made to it (`null`: none); `null` for
  * any call that produced text or stopped for another reason.
