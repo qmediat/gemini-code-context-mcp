@@ -69,11 +69,12 @@ interface CategoryRule {
 }
 
 /**
- * The Gemini 4 codenames in the order Google shipped them within a tier (argon 2026-10-13, carbon 2026-11-10;
- * hydrogen 2026-11-12). Among ids of the same version the LATER codename ranks first in the listing — an alias
- * (`latest-pro`) resolves to it — by this declared order, never by the alphabet. A new codename is added here.
+ * The Gemini 4 codenames in the order Google shipped them (argon 2026-10-13, carbon 2026-11-10, hydrogen 2026-11-12,
+ * neon 2026-11-18). Among ids of the same version the LATER codename ranks first in the listing — an alias
+ * (`latest-pro`) resolves to it — by this declared order, never by the alphabet. A new codename is added here and
+ * to one tier rule of `CATEGORY_RULES`; the tool descriptions that name the Gemini 4 models read this list.
  */
-export const GEMINI_4_CODENAMES: readonly string[] = ['argon', 'carbon', 'hydrogen'];
+export const GEMINI_4_CODENAMES: readonly string[] = ['argon', 'carbon', 'hydrogen', 'neon'];
 
 /** A Gemini 4 id that is exactly `gemini-4[.N]-<codename>` or its `-preview` twin. */
 function codenameId(names: readonly string[]): RegExp {
@@ -158,8 +159,8 @@ const CATEGORY_RULES: readonly CategoryRule[] = [
   { pattern: /^gemini-.*-flash/i, category: 'text-fast', costTier: 'standard' },
   { pattern: /-flash(?:-|$)/i, category: 'text-fast', costTier: 'standard' },
   // Gemini 4 models ship under a codename with no pro/flash token
-  // (`gemini-4-argon`, a later `gemini-4.1-argon`). Carbon and Argon are the
-  // reasoning tier: thinking, 2 / 10 USD per 1M tokens — premium. Hydrogen is
+  // (`gemini-4-argon`, a later `gemini-4.1-argon`). Argon, Carbon and Neon are the
+  // reasoning tier: thinking, 3 to 4 / 15 to 20 USD per 1M tokens — premium. Hydrogen is
   // the fast tier (Google's successor of 3.8 Flash, 1.5 / 7.5 USD) — standard.
   // Placed after every specialisation and after the lite / flash rules, so an
   // `-image` / `-tts` / `-live` variant keeps its specialised category and a
@@ -167,7 +168,7 @@ const CATEGORY_RULES: readonly CategoryRule[] = [
   // specific tier wins. A codename this list does not name stays `unknown`.
   // A bare codename id or its `-preview` twin only: `gemini-4-carbon-computer-use-preview` is another product
   // and stays `unknown` until a rule names it.
-  { pattern: codenameId(['argon', 'carbon']), category: 'text-reasoning', costTier: 'premium' },
+  { pattern: codenameId(['argon', 'carbon', 'neon']), category: 'text-reasoning', costTier: 'premium' },
   { pattern: codenameId(['hydrogen']), category: 'text-fast', costTier: 'standard' },
   // Pro (reasoning / premium tier). Only reaches here if no specialisation
   // above claimed the model. The `^gemini-pro` rule previously at the end

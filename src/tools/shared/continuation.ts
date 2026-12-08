@@ -22,6 +22,7 @@ import {
   type GoogleGenAI,
   type Part,
 } from '@google/genai';
+import { GEMINI_4_CODENAMES } from '../../gemini/model-taxonomy.js';
 import { abortableSleep, withNetworkRetry } from '../../gemini/retry.js';
 import { logger } from '../../utils/logger.js';
 import { billedInputTokens } from './call-ledger.js';
@@ -34,9 +35,13 @@ import {
 } from './stream-collector.js';
 import { isGemini429, parseRetryDelayMs } from './throttle.js';
 
+/** The Gemini 4 models by name (`Argon, Carbon, …`), from the one list of codenames. */
+const GEMINI_4_NAMES = GEMINI_4_CODENAMES.map(
+  (name) => name.charAt(0).toUpperCase() + name.slice(1),
+).join(', ');
+
 /** The long-decode sentences of the `maxOutputTokens` description of `ask` and `code`. */
-export const LONG_DECODE_CAP_DESCRIPTION =
-  "On a model with long decode (Gemini 4: Argon, Carbon, Hydrogen) a value above its per-request limit is sent up to 1,048,576: a response that reaches the per-request limit continues in further requests until the model stops or the cap is reached, and the result's `continuationHops` counts them. Each continuation request bills the prompt again plus everything decoded before it, so a long decode costs more than one request; the budget reservation counts that input too. Use it when a high thinking level leaves no room for the answer (`errorCode: 'OUTPUT_CAP'`, thinking tokens count against the cap). An answer cut at the cap comes back with `truncated: true` and its `finishReason`.";
+export const LONG_DECODE_CAP_DESCRIPTION = `On a model with long decode (Gemini 4: ${GEMINI_4_NAMES}) a value above its per-request limit is sent up to 1,048,576: a response that reaches the per-request limit continues in further requests until the model stops or the cap is reached, and the result's \`continuationHops\` counts them. Each continuation request bills the prompt again plus everything decoded before it, so a long decode costs more than one request; the budget reservation counts that input too. Use it when a high thinking level leaves no room for the answer (\`errorCode: 'OUTPUT_CAP'\`, thinking tokens count against the cap). An answer cut at the cap comes back with \`truncated: true\` and its \`finishReason\`.`;
 
 /** One request's stream, as the SDK opens it. */
 type DecodeStream = AsyncGenerator<GenerateContentResponse>;

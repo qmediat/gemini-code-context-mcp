@@ -29,8 +29,9 @@ import { ANSWER_RESERVE_TOKENS, type InputWindowCut } from '../../gemini/long-de
  *   - Gemini 3 Pro supports LOW / MEDIUM / HIGH (not MINIMAL); default HIGH.
  *   - Gemini 3 Flash supports all four; Flash-Lite defaults to MINIMAL.
  *   - Gemini 2.5 family does NOT support `thinkingLevel` — use `thinkingBudget`.
- *   - Gemini 4 Hydrogen adds XHIGH above HIGH (changelog 2026-11-12: low,
- *     medium, high — its default — and xhigh).
+ *   - Gemini 4 Hydrogen and Neon add XHIGH above HIGH (changelogs 2026-11-12
+ *     and 2026-11-18: low, medium, high — the default — and xhigh); Argon and
+ *     Carbon answer XHIGH with a 400, Neon answers MINIMAL with a 400.
  * Every tool accepts all five values at the schema boundary and lets Gemini
  * reject unsupported combinations at request time, so the MCP surface stays
  * stable across model rollouts.
@@ -39,7 +40,7 @@ export const THINKING_LEVELS = ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'] as 
 
 /** The one description of `thinkingLevel` (`THINKING_LEVEL_FIELD` carries it). */
 const THINKING_LEVEL_DESCRIPTION =
-  "Discrete reasoning tier for Gemini 3 and Gemini 4 models — Google's recommended knob on those (ai.google.dev/gemini-api/docs/gemini-3). Values: `MINIMAL` (Flash-Lite only), `LOW`, `MEDIUM`, `HIGH` (Gemini 3 Pro's default), `XHIGH` (Gemini 4 Hydrogen only — a fast-tier model, which `ask` and `ask_agentic` can run and `code` cannot; Gemini 4 Argon and Carbon answer it with a 400). Gemini 2.5 models do NOT support this — use `thinkingBudget` instead. Mutually exclusive with `thinkingBudget`: passing both returns a validation error before we even hit Gemini (Gemini itself also rejects with 400 'cannot use both thinking_level and the legacy thinking_budget parameter').";
+  "Discrete reasoning tier for Gemini 3 and Gemini 4 models — Google's recommended knob on those (ai.google.dev/gemini-api/docs/gemini-3). Values: `MINIMAL` (Flash-Lite only), `LOW`, `MEDIUM`, `HIGH` (Gemini 3 Pro's default), `XHIGH` (Gemini 4 Hydrogen and Neon; Gemini 4 Argon and Carbon answer it with a 400, as Neon answers `MINIMAL`). Gemini 2.5 models do NOT support this — use `thinkingBudget` instead. Mutually exclusive with `thinkingBudget`: passing both returns a validation error before we even hit Gemini (Gemini itself also rejects with 400 'cannot use both thinking_level and the legacy thinking_budget parameter').";
 
 /** The `thinkingLevel` argument of every tool that takes one (`ask`, `code`, `ask_agentic`): one schema, one text. */
 export const THINKING_LEVEL_FIELD = z
