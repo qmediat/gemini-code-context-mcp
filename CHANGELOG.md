@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Gemini 4 Neon (`gemini-4-neon`, GA 2026-11-18): a premium reasoning model beside Carbon and Argon, with thinking
+  (`LOW`, `MEDIUM`, `HIGH` — its default — and `XHIGH`), a 1,048,576-token window, long decode, and implicit caching
+  only (`cachingMode: 'explicit'` runs implicit on it and says so). Until now it was `unknown`: no alias picked it and
+  an explicit id failed the category check of `ask` / `code`. Rates: 3 / 15 / 0.15 USD per 1M input / output / cached
+  tokens, flat (pricing page read 2026-12-08); the reasoning tier's bound for an unpriced id does not change.
+
+### Changed
+
+- **What the aliases resolve to, when your key lists Neon.** `latest-pro`, `latest-pro-thinking` (the server's
+  default) and `latest-vision` → `gemini-4-neon` (was `gemini-4-carbon`): the later codename ranks first. Neon
+  costs 3 / 15 USD per 1M against Carbon's 4 / 20. Pass `model: 'gemini-4-carbon'` to keep the previous one.
+- `code` takes `thinkingLevel: 'XHIGH'` (it refused it up front): Neon, a reasoning-tier model, takes it. On a model
+  that does not (Argon, Carbon, the 3.x models), Gemini answers with a 400 that names the level, as for any level a
+  model does not support.
+- The docs say that `gemini-4-argon` is deprecated: from 2026-12-15 Google serves `gemini-4-carbon` for it, at Carbon's
+  rates — the rates the estimator already bills for Argon.
+
 ## [1.25.1] - 2026-11-18
 
 ### Fixed

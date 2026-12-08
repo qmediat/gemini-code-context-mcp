@@ -33,7 +33,7 @@ If `ask` fails with `errorCode: WORKSPACE_TOO_LARGE`, switch to `ask_agentic` wi
 Thinking tokens count against `maxOutputTokens`. On a long prompt a high thinking level can use the whole
 per-request limit (65,536 tokens) before the model writes a word; the call then fails with `errorCode: OUTPUT_CAP`.
 
-On a Gemini 4 model (Argon, Carbon, Hydrogen) a `maxOutputTokens` above the per-request limit is sent as asked, up to
+On a Gemini 4 model (Argon, Carbon, Hydrogen, Neon) a `maxOutputTokens` above the per-request limit is sent as asked, up to
 1,048,576. A response that reaches the per-request limit stops with `finishReason: CONTINUATION`; the server sends the
 same request again with the continuation token Google returned, until the model stops or the cap is reached, and
 returns one answer.
