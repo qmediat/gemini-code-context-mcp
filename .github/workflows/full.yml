@@ -1,0 +1,38 @@
+name: Full suite
+
+# The whole suite on every Node version the package supports (the engines floor, 22, and 24), weekly and on demand
+# (Run workflow, on any branch). A pull request runs ci.yml: one Node and the tests its change reaches.
+
+on:
+  schedule:
+    - cron: "37 5 * * 1" # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    name: Full suite on Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        node: [22, 24]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+        env:
+          BASELINE_RATCHET_BASE: HEAD # the branch itself, not a change against another
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
