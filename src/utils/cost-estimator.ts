@@ -100,6 +100,16 @@ const REASONING_4: PricingEntry = {
   },
 };
 
+/**
+ * Gemini 4 Hydrogen (read 2026-11-14) and Helium (read 2026-12-24): one rate on the page, flat. The cached rate is 5 %
+ * of the input rate, not the Flash line's 10 %.
+ */
+const FAST_4: PricingEntry = {
+  inputPerMillion: 1.5,
+  outputPerMillion: 7.5,
+  cachedInputPerMillion: 0.075,
+};
+
 const DEFAULT_PRICING: Readonly<Record<string, PricingEntry>> = {
   // Read 2026-12-08. Flat: the page lists no dated change and no > 200k-token tier. Below the text-reasoning bound in
   // every component (the 3.x Pro previews' 4 / 18 / 0.4, Carbon's 20 output from 2026-12-01).
@@ -111,13 +121,8 @@ const DEFAULT_PRICING: Readonly<Record<string, PricingEntry>> = {
   'gemini-4-carbon': REASONING_4,
   // From 2026-12-15 Google routes `gemini-4-argon` to `gemini-4-carbon`, billed at Carbon's rates: this row's.
   'gemini-4-argon': REASONING_4,
-  // Read 2026-11-14 (as Carbon's row). Flat: the page lists no dated change. Its cached rate is 0.075 on the page — 5 % of the input
-  // rate, not the Flash line's 10 %.
-  'gemini-4-hydrogen': {
-    inputPerMillion: 1.5,
-    outputPerMillion: 7.5,
-    cachedInputPerMillion: 0.075,
-  },
+  'gemini-4-hydrogen': FAST_4,
+  'gemini-helium': FAST_4,
   'gemini-3-pro-preview': PRO_3X_PREVIEW,
   'gemini-3.1-pro-preview': PRO_3X_PREVIEW,
   'gemini-3.8-flash': FLASH_3X,
