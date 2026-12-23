@@ -7,8 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Gemini Helium (`gemini-helium`, listed among the Gemini 4 models; its id carries no version): a fast-tier model
+  beside Hydrogen, with a 1M-token window, 64K output, long decode as on every Gemini 4 model, implicit caching only
+  (`cachingMode: 'explicit'` runs implicit on it and says so) and the Gemini 4 cache-write rate below. Until now it
+  was `unknown`: no alias picked it and an explicit id failed the category check of `ask` / `code`. Rates: 1.5 / 7.5 /
+  0.075 USD per 1M input / output / cached tokens, flat, Hydrogen's (pricing page read 2026-12-24); the fast tier's
+  bound for an unpriced id does not change. Which `thinkingLevel` values Helium takes is not measured: a level it
+  refuses is Gemini's 400, as on any model. Its long decode is not measured either.
+
 ### Changed
 
+- **What `latest-flash` resolves to, when your key lists Helium:** `gemini-helium` (was `gemini-4-hydrogen`): among
+  Gemini 4 models of one version the later codename ranks first, and Helium counts as version 4. The rates are the
+  same; its thinking default is not measured. Pass `model: 'gemini-4-hydrogen'` to keep the previous one.
+  `latest-pro`, `latest-pro-thinking`, `latest-vision` (`gemini-4-neon`) and `latest-lite` do not change.
 - **Gemini 4 cache writes are billed from 2027-01-12.** Google bills the context a Gemini 4 request of at least 4,096
   input tokens writes to its implicit cache at 1.25 × the input rate from that day
   ([caching page](https://aistudio.google.com/docs/caching), read 2026-12-24). The cost estimate and the daily-budget

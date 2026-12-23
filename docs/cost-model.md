@@ -2,7 +2,7 @@
 
 Gemini API is pay-as-you-go. This server's whole pitch is making it cheaper by caching. Here's how billing actually works and what knobs you have.
 
-> **Rates read 2026-10-16** (the Gemini 4 Carbon and Hydrogen rows: 2026-11-14; the Gemini 4 Neon row: 2026-12-08) from [Google's pricing page](https://ai.google.dev/gemini-api/docs/pricing) (Standard tier). Google changes prices; cross-check there. `GEMINI_PRICING_OVERRIDES` (see [configuration.md](configuration.md)) replaces a row at run time without a release.
+> **Rates read 2026-10-16** (the Gemini 4 Carbon and Hydrogen rows: 2026-11-14; the Gemini 4 Neon row: 2026-12-08; the Gemini Helium row: 2026-12-24) from [Google's pricing page](https://ai.google.dev/gemini-api/docs/pricing) (Standard tier). Google changes prices; cross-check there. `GEMINI_PRICING_OVERRIDES` (see [configuration.md](configuration.md)) replaces a row at run time without a release.
 
 ## The estimator's rates
 
@@ -18,7 +18,7 @@ never settles above its reservation.
 | `gemini-4-neon` | 3 / 15 / 0.15 | |
 | `gemini-4-carbon`, `gemini-4-argon` | 2 / 10 / 0.1 | through 2026-11-30 |
 | | 4 / 20 / 0.2 | 2026-12-01 |
-| `gemini-4-hydrogen` | 1.5 / 7.5 / 0.075 | |
+| `gemini-4-hydrogen`, `gemini-helium` | 1.5 / 7.5 / 0.075 | |
 | `gemini-3.1-pro-preview`, `gemini-3-pro-preview` | 4 / 18 / 0.4 (the > 200k-token tier; ≤ 200k: 2 / 12 / 0.2) | |
 | `gemini-2.5-pro` | 2.5 / 15 / 0.25 (the > 200k-token tier; ≤ 200k: 1.25 / 10 / 0.125) | |
 | `gemini-3.8-flash`, `gemini-3.7-flash`, `gemini-3.6-flash` | 0.75 / 3.75 / 0.075 | through 2026-12-31 |
@@ -193,7 +193,7 @@ and reported in the error (token fields, `costEstimateUsd`, `continuationHops`).
 
 `GEMINI_DAILY_BUDGET_USD` is an **atomic** reservation, not a read-then-act check. From v1.0.3 onward:
 
-1. After the workspace is scanned and the model resolved, we compute a conservative cost estimate: `input_tokens × input_rate + maxOutputTokens × output_rate + thinkingBudget × output_rate`, where `input_tokens` is the larger of `workspace_bytes ÷ 4 + prompt_chars ÷ 4` and the preflight's count when it ran, plus the input every continuation request bills again on a Gemini 4 long decode ([above](#long-decode-on-gemini-4)).
+1. After the workspace is scanned and the model resolved, we compute a conservative cost estimate: `input_tokens × input_rate + maxOutputTokens × output_rate + thinkingBudget × output_rate`, where `input_tokens` is the larger of `workspace_bytes ÷ 4 + prompt_chars ÷ 4` and the preflight's count when it ran, plus the input every continuation request bills again on a Gemini 4 long decode ([above](#long-decode-on-gemini-4)); on a Gemini 4 model, for at least 4,096 input tokens and a call that may settle on or after 2027-01-12, the input rate is the cache-write rate (1.25 ×) ([above](#the-estimators-rates)).
 2. That estimate is inserted into the usage-metrics table inside a `BEGIN IMMEDIATE` SQLite transaction. Concurrent tool calls are serialised by SQLite's reserved lock — if the reservation would push cumulative spend over the cap, the transaction rolls back and the tool returns `Daily budget cap would be exceeded: spent $X + estimate $Y > cap $Z`.
 3. The `generateContent` call carries an explicit `maxOutputTokens` matching the estimate (every request of a long decode carries the same cap), so a runaway response cannot exceed what was reserved.
 4. On success, the estimate row is overwritten with the measured cost (typically lower — finalize corrects the over-estimate). On failure, the reservation is cancelled so its headroom comes back — unless one or more requests of the call had completed (`ask` / `code`: a long decode whose continuation request failed, met a stale cache or timed out): those were billed, so the row is settled at their measured cost and only the rest of the reservation comes back. An `ask_agentic` pass whose model call completed is booked the same way when the pass fails afterwards ([below](#what-is-booked-when-a-call-fails)).
