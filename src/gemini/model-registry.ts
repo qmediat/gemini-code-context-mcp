@@ -14,6 +14,7 @@ import {
   categorizeModel,
   codenameRank,
   costTierOf,
+  gemini4IdOf,
 } from './model-taxonomy.js';
 
 /**
@@ -55,7 +56,10 @@ interface RankKey {
   readonly rolling: number;
   /** The id without a trailing `-preview`: a GA model and its preview twin share it. */
   readonly base: string;
-  /** The id's version (`gemini-4.1-argon` → `4.1`): compared before a codename, so 4.1 Argon is above 4 Carbon. */
+  /**
+   * The id's version (`gemini-4.1-argon` → `4.1`; a Gemini 4 codename without one, `gemini-helium` → `4`): compared
+   * before a codename, so 4.1 Argon is above 4 Carbon.
+   */
   readonly version: string;
   /** The declared rank of a Gemini 4 codename (0 without one): the later codename first, never the alphabet. */
   readonly codename: number;
@@ -69,7 +73,7 @@ function rankKey(id: string): RankKey {
     tier: TIER_RANK[costTierOf(id)],
     rolling: Number(isRollingAlias(id)),
     base,
-    version: /^gemini-(\d+(?:\.\d+)?)-/i.exec(base)?.[1] ?? '',
+    version: gemini4IdOf(base)?.version ?? /^gemini-(\d+(?:\.\d+)?)-/i.exec(base)?.[1] ?? '',
     codename: codenameRank(base),
     preview: Number(base !== id),
   };

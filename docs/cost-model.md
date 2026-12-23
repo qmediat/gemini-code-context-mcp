@@ -33,6 +33,15 @@ never settles above its reservation.
 `gemini-4-argon` is deprecated: from 2026-12-15 Google serves `gemini-4-carbon` for it, billed at Carbon's rates —
 the rates its own row above already carries.
 
+**Cache writes on Gemini 4, from 2027-01-12** ([Google's caching page](https://aistudio.google.com/docs/caching), read
+2026-12-24): every Gemini 4 model writes the eligible context of a request of at least 4,096 input tokens to its
+implicit cache, billed at 1.25 × the input rate; cached reads keep the cached rate above (5 % of input); Gemini 3 and
+earlier models do not change. The estimator bills the uncached input of such a request at 1.25 × the row's input rate
+(an override's included) from 00:00 UTC on 2027-01-12 — Google names no time zone, and UTC is never later than US
+time. It is an upper bound: the API reports no count of written tokens, and Google bills a trailing window of up to
+2,050 tokens of each request at the plain input rate ([KNOWN-DEFICITS.md](KNOWN-DEFICITS.md)). A reservation of a call
+that may settle on or after that day reserves the written rate.
+
 Rules the estimator keeps, so a daily budget stays an upper bound:
 
 - **Prompt-size tiers:** where the page prices a prompt above 200k tokens higher, the row is that dearer tier — the
@@ -42,8 +51,9 @@ Rules the estimator keeps, so a daily budget stays an upper bound:
   `gemini-3.5-flash-lite`): Google may move an alias to a dearer model between two measurements.
 - **An unpriced model** (`gemini-3.5-flash`, which the page does not list, or a model newer than this table) prices at
   the dearest rate its category has in force on the day, `GEMINI_PRICING_OVERRIDES` rows included (an override that
-  adds a dearer model lifts the bound); a model outside the text categories at the conservative rate
-  of its cost tier (10.5 / 30 for a premium one).
+  adds a dearer model lifts the bound), the written rate of the category's Gemini 4 rows included; a model outside the
+  text categories at the conservative rate of its cost tier (10.5 / 30 for a premium one). An unpriced Gemini 4 id
+  writes at 1.25 × the rate it is priced at.
 
 ## What Gemini bills for
 

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Gemini 4 cache writes are billed from 2027-01-12.** Google bills the context a Gemini 4 request of at least 4,096
+  input tokens writes to its implicit cache at 1.25 × the input rate from that day
+  ([caching page](https://aistudio.google.com/docs/caching), read 2026-12-24). The cost estimate and the daily-budget
+  reservation bill the uncached input of such a request at 1.25 × from 00:00 UTC on 2027-01-12 — on every Gemini 4
+  model, an override's rates included; cached input keeps its rate, and Gemini 3 and earlier models do not change. A
+  call without a timeout reserves at the written rate already, so its reservation grows by a quarter of its input
+  cost. The API reports no count of written tokens: the estimate is an upper bound
+  ([`docs/KNOWN-DEFICITS.md`](docs/KNOWN-DEFICITS.md)).
+
 ## [1.26.0] - 2026-12-08
 
 ### Added

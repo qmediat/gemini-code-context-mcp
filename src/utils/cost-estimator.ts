@@ -6,12 +6,18 @@
  * they take effect. Where the page has a prompt-size tier (≤ 200k / > 200k tokens)
  * the dearer tier is the row: the estimator does not see the prompt's size, so the
  * row stays an upper bound. An unpriced id takes the dearest row of its category.
- * `GEMINI_PRICING_OVERRIDES` (JSON, keyed by model id) replaces a row at run time.
+ * `GEMINI_PRICING_OVERRIDES` (JSON, keyed by model id) replaces a row at run time; the
+ * cache-write rule of the Gemini 4 models (`GEMINI_4_CACHE_WRITES`) applies on top of it.
  */
 
 import { continuationInputTokens, decodedTokensBound } from '../gemini/long-decode.js';
 import type { CapabilityFlags, ModelCategory } from '../gemini/model-taxonomy.js';
-import { categorizeModel, costTierOf, isTextGenCategory } from '../gemini/model-taxonomy.js';
+import {
+  categorizeModel,
+  costTierOf,
+  isGemini4Id,
+  isTextGenCategory,
+} from '../gemini/model-taxonomy.js';
 import { parsePricingOverrides } from './pricing-overrides.js';
 
 /** One set of rates, USD per 1M tokens. */
@@ -31,6 +37,29 @@ export interface PricingEntry extends Rates {
   /** A price change Google has announced: in force from `next.from`. */
   next?: NextRates;
 }
+
+/** A rate on input written to Google's implicit cache, for a model family from a UTC date on. */
+export interface CacheWriteRule {
+  /** UTC date (`YYYY-MM-DD`, inclusive) the rule is in force from. */
+  readonly from: string;
+  /** The multiple of the input rate a written token is billed at. */
+  readonly factor: number;
+  /** The fewest input tokens of a request that writes to the cache. */
+  readonly minInputTokens: number;
+}
+
+/**
+ * Cache writes on every Gemini 4 model (aistudio.google.com/docs/caching, read 2026-12-24): from 2027-01-12 a request
+ * of at least 4,096 input tokens writes its eligible context to the cache at 1.25x the input rate; cached reads keep
+ * their rate; Gemini 3 and earlier models do not change. Google names no time zone: UTC midnight is never later than
+ * US time, so an estimate never reads low. The API reports no written-token count, so every uncached input token of
+ * such a request is billed as written — an upper bound (Google bills a trailing window of up to 2,050 tokens at 1x).
+ */
+export const GEMINI_4_CACHE_WRITES: CacheWriteRule = {
+  from: '2027-01-12',
+  factor: 1.25,
+  minInputTokens: 4096,
+};
 
 const FLASH_3X: PricingEntry = {
   inputPerMillion: 0.75,
@@ -184,7 +213,7 @@ interface PriceMoment {
 }
 
 /** The highest of two rate sets, per component. */
-function dearerRates(a: Rates, b: Rates): Rates {
+function dearerRates(a: Rates, b: Rates): Required<Rates> {
   return {
     inputPerMillion: Math.max(a.inputPerMillion, b.inputPerMillion),
     outputPerMillion: Math.max(a.outputPerMillion, b.outputPerMillion),
@@ -214,22 +243,61 @@ function ratesFor(entry: PricingEntry, moment: PriceMoment): Rates {
   return moment.onward ? dearestEverRates(entry, moment.at) : ratesAt(entry, moment.at);
 }
 
+/** The rates a call is billed at: a row's, and the input rate of a request the cache-write rule reaches. */
+interface BilledRates extends Required<Rates> {
+  /** USD per 1M uncached input tokens of a request of at least `GEMINI_4_CACHE_WRITES.minInputTokens`. */
+  writtenInputPerMillion: number;
+}
+
+/**
+ * The multiple of the input rate `id` writes to the cache at for `moment`: the rule's factor on a Gemini 4 id from
+ * its date on (for a call that may settle at any later time, always), else 1.
+ */
+function writeFactor(id: string, moment: PriceMoment): number {
+  if (!isGemini4Id(id)) return 1;
+  if (!moment.onward && utcDate(moment.at) < GEMINI_4_CACHE_WRITES.from) return 1;
+  return GEMINI_4_CACHE_WRITES.factor;
+}
+
+/** `rates` with the written-input rate `id` adds for `moment`, never below the one they carry. */
+function withWrites(rates: BilledRates, id: string, moment: PriceMoment): BilledRates {
+  const written = rates.inputPerMillion * writeFactor(id, moment);
+  return { ...rates, writtenInputPerMillion: Math.max(rates.writtenInputPerMillion, written) };
+}
+
+/** The rates `rates` bill as model `id` for `moment`. */
+function billedAs(rates: Rates, id: string, moment: PriceMoment): BilledRates {
+  const plain: BilledRates = {
+    inputPerMillion: rates.inputPerMillion,
+    outputPerMillion: rates.outputPerMillion,
+    cachedInputPerMillion: cachedRate(rates),
+    writtenInputPerMillion: rates.inputPerMillion,
+  };
+  return withWrites(plain, id, moment);
+}
+
+/** The highest of two billed rate sets, per component. */
+function dearerBilled(a: BilledRates, b: BilledRates): BilledRates {
+  const written = Math.max(a.writtenInputPerMillion, b.writtenInputPerMillion);
+  return { ...dearerRates(a, b), writtenInputPerMillion: written };
+}
+
 /**
  * The dearest rate `rows` have for `moment` in a text category, per component (the
- * highest input, output and cached rate of its rows): an upper bound for an unpriced
- * model or an alias of that category, or `undefined` for a category no text row prices.
+ * highest input, output, cached and written-input rate of its rows): an upper bound for an
+ * unpriced model or an alias of that category, or `undefined` for a category no text row prices.
  */
 function dearestTextRate(
   category: ModelCategory,
   moment: PriceMoment,
   rows: Readonly<Record<string, PricingEntry>>,
-): Rates | undefined {
+): BilledRates | undefined {
   if (!isTextGenCategory(category)) return undefined;
-  let held: Rates | undefined;
+  let held: BilledRates | undefined;
   for (const [id, entry] of Object.entries(rows)) {
     if (categorizeModel(id) !== category) continue;
-    const row = ratesFor(entry, moment);
-    held = held === undefined ? row : dearerRates(held, row);
+    const row = billedAs(ratesFor(entry, moment), id, moment);
+    held = held === undefined ? row : dearerBilled(held, row);
   }
   return held;
 }
@@ -280,17 +348,20 @@ function loadPricing(): LoadedPricing {
   return loaded;
 }
 
-function pricingFor(model: string, moment: PriceMoment): Rates {
+/** The rates `model` is billed at for `moment`: the one place a rate is decided, for a reservation and a settlement. */
+function pricingFor(model: string, moment: PriceMoment): BilledRates {
   const { sources, boundRows } = loadPricing();
   const row = pricedRow(model, sources);
-  if (row) return ratesFor(row, moment);
+  if (row) return billedAs(ratesFor(row, moment), model, moment);
   // An alias or an unpriced text model: the dearest rate of its category (an alias's
   // is its measured target's). Anything else: the conservative rate of its cost tier —
   // a model the taxonomy cannot place gets the premium rate rather than flash: better
   // to block an over-budget user than let a never-seen model undercharge past the cap.
+  // An unpriced Gemini 4 id priced by a bound or a tier's rate still writes at its rule's rate.
   const categoryId = own(sources.aliasTarget, model) ?? model;
   const bound = dearestTextRate(categorizeModel(categoryId), moment, boundRows);
-  return bound ?? UNKNOWN_RATE_BY_TIER[costTierOf(categoryId)];
+  if (bound !== undefined) return withWrites(bound, model, moment);
+  return billedAs(UNKNOWN_RATE_BY_TIER[costTierOf(categoryId)], model, moment);
 }
 
 export interface CostInputs {
@@ -323,8 +394,13 @@ export function estimateCostUsd(input: CostInputs): number {
 
 function costFor(input: CostInputs, moment: PriceMoment): number {
   const p = pricingFor(input.model, moment);
-  const uncached = (input.uncachedInputTokens / 1_000_000) * p.inputPerMillion;
-  const cached = (input.cachedInputTokens / 1_000_000) * cachedRate(p);
+  // The rule's size is per request: a call's summed input reaches it whenever one of its requests does (and may when
+  // none does), so the written rate is never missed.
+  const inputTokens = input.uncachedInputTokens + input.cachedInputTokens;
+  const writes = inputTokens >= GEMINI_4_CACHE_WRITES.minInputTokens;
+  const uncachedRate = writes ? p.writtenInputPerMillion : p.inputPerMillion;
+  const uncached = (input.uncachedInputTokens / 1_000_000) * uncachedRate;
+  const cached = (input.cachedInputTokens / 1_000_000) * p.cachedInputPerMillion;
   const output = (input.outputTokens / 1_000_000) * p.outputPerMillion;
   // Thinking tokens are currently billed as output tokens on Gemini Pro family.
   const thinking = input.thinkingTokens

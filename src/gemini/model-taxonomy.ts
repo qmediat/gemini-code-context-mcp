@@ -76,15 +76,46 @@ interface CategoryRule {
  */
 export const GEMINI_4_CODENAMES: readonly string[] = ['argon', 'carbon', 'hydrogen', 'neon'];
 
-/** A Gemini 4 id that is exactly `gemini-4[.N]-<codename>` or its `-preview` twin. */
+/** `gemini-4[.N]-<word>…`: a Gemini 4 id with its version. */
+const VERSIONED_GEMINI_4 = /^gemini-(4(?:\.\d+)?)-([a-z]*)/i;
+
+/** `gemini-<codename>[-…]`: a Gemini 4 codename's id without a version. */
+const VERSIONLESS_GEMINI_4 = new RegExp(`^gemini-(${GEMINI_4_CODENAMES.join('|')})(?:-|$)`, 'i');
+
+/** What a Gemini 4 id says of itself. */
+export interface Gemini4Id {
+  /** `4`, `4.1`, …; `4` for a codename's id without a version. */
+  readonly version: string;
+  /** The word after the version, lower-cased (`argon`, or `flash` for a codename-less id); `''` when none. */
+  readonly codename: string;
+}
+
+/**
+ * The one test of "is this a Gemini 4 model": `gemini-4[.N]-…`, or a codename of `GEMINI_4_CODENAMES` without a
+ * version (`gemini-<codename>`, its `-preview` twin and variants); `null` for any other id.
+ */
+export function gemini4IdOf(modelId: string): Gemini4Id | null {
+  const versioned = VERSIONED_GEMINI_4.exec(modelId);
+  if (versioned)
+    return { version: versioned[1] ?? '4', codename: (versioned[2] ?? '').toLowerCase() };
+  const bare = VERSIONLESS_GEMINI_4.exec(modelId);
+  return bare ? { version: '4', codename: (bare[1] ?? '').toLowerCase() } : null;
+}
+
+/** True for a Gemini 4 model id (`gemini4IdOf`). */
+export function isGemini4Id(modelId: string): boolean {
+  return gemini4IdOf(modelId) !== null;
+}
+
+/** A Gemini 4 id that is exactly a codename with or without its version (`gemini-4[.N]-`), or its `-preview` twin. */
 function codenameId(names: readonly string[]): RegExp {
-  return new RegExp(`^gemini-4(?:\\.\\d+)?-(?:${names.join('|')})(?:-preview)?$`, 'i');
+  return new RegExp(`^gemini-(?:4(?:\\.\\d+)?-)?(?:${names.join('|')})(?:-preview)?$`, 'i');
 }
 
 /** The listing rank a codename gives an id (0 for an id without one): a later codename ranks higher. */
 export function codenameRank(modelId: string): number {
-  const found = /^gemini-4(?:\.\d+)?-([a-z]+)/i.exec(modelId);
-  return found ? GEMINI_4_CODENAMES.indexOf((found[1] ?? '').toLowerCase()) + 1 : 0;
+  const id = gemini4IdOf(modelId);
+  return id ? GEMINI_4_CODENAMES.indexOf(id.codename) + 1 : 0;
 }
 
 const CATEGORY_RULES: readonly CategoryRule[] = [

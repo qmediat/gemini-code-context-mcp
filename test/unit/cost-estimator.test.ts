@@ -80,7 +80,7 @@ describe('cost estimator', () => {
   });
 
   describe('dated rates: the rate in force on the UTC day of the call', () => {
-    it('gemini-4-carbon carries Argon rates and rise; gemini-4-hydrogen is flat at 1.5 / 7.5 / 0.075', () => {
+    it('gemini-4-carbon carries Argon rates and rise; gemini-4-hydrogen is 1.5 / 7.5 / 0.075, input written at 1.25x from 2027-01-12', () => {
       expect(cost('gemini-4-carbon', { at: new Date('2026-11-30T23:59:59Z') })).toBeCloseTo(
         2 + 0.1 + 10,
         9,
@@ -89,9 +89,14 @@ describe('cost estimator', () => {
         4 + 0.2 + 20,
         9,
       );
-      for (const at of [new Date('2026-11-14T00:00:00Z'), new Date('2027-06-01T00:00:00Z')]) {
-        expect(cost('gemini-4-hydrogen', { at })).toBeCloseTo(1.5 + 0.075 + 7.5, 9);
-      }
+      expect(cost('gemini-4-hydrogen', { at: new Date('2026-11-14T00:00:00Z') })).toBeCloseTo(
+        1.5 + 0.075 + 7.5,
+        9,
+      );
+      expect(cost('gemini-4-hydrogen', { at: new Date('2027-06-01T00:00:00Z') })).toBeCloseTo(
+        1.5 * 1.25 + 0.075 + 7.5,
+        9,
+      );
     });
 
     it('gemini-4-argon bills 2 / 10 / 0.1 through 2026-11-30 and 4 / 20 / 0.2 from 2026-12-01', () => {
@@ -116,6 +121,27 @@ describe('cost estimator', () => {
           9,
         );
       }
+    });
+
+    it('Gemini 4 bills uncached input of a request of 4,096+ tokens at 1.25x from 2027-01-12 UTC; Gemini 3 does not', () => {
+      const settled = (model: string, at: string, uncached: number): number =>
+        estimateCostUsd({
+          model,
+          uncachedInputTokens: uncached,
+          cachedInputTokens: 1_000,
+          outputTokens: 0,
+          at: new Date(at),
+        });
+      const before = '2027-01-11T23:59:59Z';
+      const after = '2027-01-12T00:00:00Z';
+      expect(settled('gemini-4-neon', before, 1_000_000)).toBeCloseTo(3 + 0.00015, 9);
+      expect(settled('gemini-4-neon', after, 1_000_000)).toBeCloseTo(3 * 1.25 + 0.00015, 9);
+      // 3,095 + 1,000 cached = 4,095 input tokens: below the size that writes.
+      expect(settled('gemini-4-neon', after, 3_095)).toBeCloseTo(
+        (3_095 * 3 + 1_000 * 0.15) / 1e6,
+        12,
+      );
+      expect(settled('gemini-3.1-pro-preview', after, 1_000_000)).toBeCloseTo(4 + 0.0004, 9);
     });
 
     it('an estimate without `at` prices at the current date', () => {
@@ -221,7 +247,8 @@ describe('cost estimator', () => {
     });
 
     it('a call without a timeout reserves at every rate announced', () => {
-      expect(reservedInputRate('2026-10-16T12:00:00Z', null)).toBeCloseTo(4, 9);
+      // Argon's 4 from 2026-12-01, written to the cache at 1.25x from 2027-01-12.
+      expect(reservedInputRate('2026-10-16T12:00:00Z', null)).toBeCloseTo(4 * 1.25, 9);
     });
 
     it('an untimed reservation takes each component at its dearest from now on, overrides included', async () => {
@@ -244,7 +271,8 @@ describe('cost estimator', () => {
           at: new Date(at),
         });
       const january = reserve('2027-01-15T12:00:00Z');
-      expect(january).toBeCloseTo(1.5 + 20, 9);
+      // text-fast's input bound: Hydrogen's 1.5, written at 1.25x from 2027-01-12.
+      expect(january).toBeCloseTo(1.5 * 1.25 + 20, 9);
       expect(reserve('2026-12-15T12:00:00Z')).toBeGreaterThanOrEqual(january);
     });
 
