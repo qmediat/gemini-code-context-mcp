@@ -229,6 +229,20 @@ describe('round-3: case-insensitive default excludes', () => {
 // straight into the model. These tests pin the contract.
 // =============================================================================
 
+async function sandboxErrorWithExcludes(
+  excludeGlob: string,
+  run: (config: Parameters<typeof grepExecutor>[3]) => Promise<unknown>,
+): Promise<unknown> {
+  const config = defaultMatchConfig({ excludeGlobs: [excludeGlob] });
+  try {
+    await run(config);
+  } catch (err) {
+    expect(err).toBeInstanceOf(SandboxError);
+    return err;
+  }
+  throw new Error('should have thrown');
+}
+
 describe('agentic executors honour user excludeGlobs / includeGlobs (v1.9.0)', () => {
   let root: string;
 
@@ -244,42 +258,30 @@ describe('agentic executors honour user excludeGlobs / includeGlobs (v1.9.0)', (
   });
 
   it('readFile: rejects a file matching user excludeGlobs with EXCLUDED_FILE', async () => {
-    const { defaultMatchConfig } = await import('../../src/indexer/globs.js');
-    const config = defaultMatchConfig({ excludeGlobs: ['custom.private.ts'] });
-
-    try {
-      await readFileExecutor(root, 'custom.private.ts', undefined, undefined, config);
-      throw new Error('should have thrown');
-    } catch (err) {
-      expect(err).toBeInstanceOf(SandboxError);
-      expect((err as { code?: string }).code).toBe('EXCLUDED_FILE');
-    }
+    const err = await sandboxErrorWithExcludes('custom.private.ts', (config) =>
+      readFileExecutor(root, 'custom.private.ts', undefined, undefined, config),
+    );
+    expect((err as { code?: string }).code).toBe('EXCLUDED_FILE');
   });
 
   it('readFile: rejects a file inside a user-excluded directory', async () => {
-    const { defaultMatchConfig } = await import('../../src/indexer/globs.js');
-    const config = defaultMatchConfig({ excludeGlobs: ['internal-secrets'] });
-
-    try {
-      await readFileExecutor(root, 'internal-secrets/token.ts', undefined, undefined, config);
-      throw new Error('should have thrown');
-    } catch (err) {
-      expect(err).toBeInstanceOf(SandboxError);
-      // dir-prefix excludes surface as EXCLUDED_FILE here (the file is
-      // structurally a source extension; it's the parent path that's
-      // excluded). The PRE-v1.9.0 sandbox layer's EXCLUDED_DIR is for
-      // default-excluded dirs (node_modules, .git, …); user-supplied
-      // dir excludes go through the same isFileIncluded path as filename
-      // excludes, hence EXCLUDED_FILE. The message is intentionally
-      // generic and path-free to avoid existence-probe oracles (Phase 1.1
-      // hardening, /6step Finding #2 — see the dedicated S2/S3 tests
-      // further down in this describe block); the path-explicit signal
-      // is preserved on `SandboxError.requestedPath` for ops debug logs
-      // only (see `dispatchToolCall` in `src/tools/agentic/dispatch.ts`). Caught
-      // by Copilot review on PR #39 — the comment used to claim the
-      // message cites the path, which was true pre-v1.9.0 only.
-      expect((err as { code?: string }).code).toBe('EXCLUDED_FILE');
-    }
+    const err = await sandboxErrorWithExcludes('internal-secrets', (config) =>
+      readFileExecutor(root, 'internal-secrets/token.ts', undefined, undefined, config),
+    );
+    // dir-prefix excludes surface as EXCLUDED_FILE here (the file is
+    // structurally a source extension; it's the parent path that's
+    // excluded). The PRE-v1.9.0 sandbox layer's EXCLUDED_DIR is for
+    // default-excluded dirs (node_modules, .git, …); user-supplied
+    // dir excludes go through the same isFileIncluded path as filename
+    // excludes, hence EXCLUDED_FILE. The message is intentionally
+    // generic and path-free to avoid existence-probe oracles (Phase 1.1
+    // hardening, /6step Finding #2 — see the dedicated S2/S3 tests
+    // further down in this describe block); the path-explicit signal
+    // is preserved on `SandboxError.requestedPath` for ops debug logs
+    // only (see `dispatchToolCall` in `src/tools/agentic/dispatch.ts`). Caught
+    // by Copilot review on PR #39 — the comment used to claim the
+    // message cites the path, which was true pre-v1.9.0 only.
+    expect((err as { code?: string }).code).toBe('EXCLUDED_FILE');
   });
 
   it('grep: skips dirs matching user excludeGlobs (no content scanning, no leak)', async () => {
@@ -309,19 +311,13 @@ describe('agentic executors honour user excludeGlobs / includeGlobs (v1.9.0)', (
     // returned a (filtered) child list — model could probe path existence.
     // Post-fix: the requested dir is checked against `isPathExcluded`
     // before readdir even fires, throwing SandboxError(EXCLUDED_DIR).
-    const { defaultMatchConfig } = await import('../../src/indexer/globs.js');
-    const config = defaultMatchConfig({ excludeGlobs: ['internal-secrets'] });
-
-    try {
-      await listDirectoryExecutor(root, 'internal-secrets', config);
-      throw new Error('should have thrown');
-    } catch (err) {
-      expect(err).toBeInstanceOf(SandboxError);
-      expect((err as { code?: string }).code).toBe('EXCLUDED_DIR');
-      // Generic message — must NOT leak the excluded path so the error
-      // string itself can't be used as an existence oracle.
-      expect((err as Error).message).not.toContain('internal-secrets');
-    }
+    const err = await sandboxErrorWithExcludes('internal-secrets', (config) =>
+      listDirectoryExecutor(root, 'internal-secrets', config),
+    );
+    expect((err as { code?: string }).code).toBe('EXCLUDED_DIR');
+    // Generic message — must NOT leak the excluded path so the error
+    // string itself can't be used as an existence oracle.
+    expect((err as Error).message).not.toContain('internal-secrets');
   });
 
   it('Finding #1: grep rejects pathPrefix matching user excludeGlobs', async () => {
@@ -329,17 +325,11 @@ describe('agentic executors honour user excludeGlobs / includeGlobs (v1.9.0)', (
     // "internal-secrets") would walk the dir's children (filtered) when
     // the dir exists vs throw NOT_FOUND when it doesn't — existence probe.
     // Post-fix: pathPrefix is gated against user excludes BEFORE the walk.
-    const { defaultMatchConfig } = await import('../../src/indexer/globs.js');
-    const config = defaultMatchConfig({ excludeGlobs: ['internal-secrets'] });
-
-    try {
-      await grepExecutor(root, 'TOKEN', 'internal-secrets', config);
-      throw new Error('should have thrown');
-    } catch (err) {
-      expect(err).toBeInstanceOf(SandboxError);
-      expect((err as { code?: string }).code).toBe('EXCLUDED_DIR');
-      expect((err as Error).message).not.toContain('internal-secrets');
-    }
+    const err = await sandboxErrorWithExcludes('internal-secrets', (config) =>
+      grepExecutor(root, 'TOKEN', 'internal-secrets', config),
+    );
+    expect((err as { code?: string }).code).toBe('EXCLUDED_DIR');
+    expect((err as Error).message).not.toContain('internal-secrets');
   });
 
   it('Finding #2: readFile EXCLUDED_FILE error message does not leak the excluded path', async () => {
@@ -348,25 +338,19 @@ describe('agentic executors honour user excludeGlobs / includeGlobs (v1.9.0)', (
     // string and confirm existence/structure of paths the user excluded.
     // Post-fix: generic message, third constructor arg (`requestedPath`)
     // preserved for ops logging but no longer in `.message`.
-    const { defaultMatchConfig } = await import('../../src/indexer/globs.js');
-    const config = defaultMatchConfig({ excludeGlobs: ['custom.private.ts'] });
-
-    try {
-      await readFileExecutor(root, 'custom.private.ts', undefined, undefined, config);
-      throw new Error('should have thrown');
-    } catch (err) {
-      expect(err).toBeInstanceOf(SandboxError);
-      expect((err as { code?: string }).code).toBe('EXCLUDED_FILE');
-      // Existence-probe defense: error.message must NOT contain any path
-      // component that could differentiate "exists+excluded" from
-      // "doesn't exist" (NOT_FOUND).
-      expect((err as Error).message).not.toContain('custom.private.ts');
-      expect((err as Error).message).not.toContain('private');
-      // Internal logging field preserved — the third constructor arg
-      // (relPath) is still recorded as `requestedPath`, just not surfaced
-      // through `.message` to the model.
-      expect((err as { requestedPath?: string }).requestedPath).toBe('custom.private.ts');
-    }
+    const err = await sandboxErrorWithExcludes('custom.private.ts', (config) =>
+      readFileExecutor(root, 'custom.private.ts', undefined, undefined, config),
+    );
+    expect((err as { code?: string }).code).toBe('EXCLUDED_FILE');
+    // Existence-probe defense: error.message must NOT contain any path
+    // component that could differentiate "exists+excluded" from
+    // "doesn't exist" (NOT_FOUND).
+    expect((err as Error).message).not.toContain('custom.private.ts');
+    expect((err as Error).message).not.toContain('private');
+    // Internal logging field preserved — the third constructor arg
+    // (relPath) is still recorded as `requestedPath`, just not surfaced
+    // through `.message` to the model.
+    expect((err as { requestedPath?: string }).requestedPath).toBe('custom.private.ts');
   });
 });
 

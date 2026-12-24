@@ -72,6 +72,17 @@ function reportedFields(uncached: number, output: number, thinking: number) {
   };
 }
 
+function unreadableUsageResponse() {
+  return {
+    candidates: [{ content: { parts: [{ text: 'x' }] } }],
+    usageMetadata: {
+      get promptTokenCount(): never {
+        throw new Error('usage unreadable');
+      },
+    },
+  };
+}
+
 describe('ask_agentic accounting — a loop iteration', () => {
   it('reserves the per-iteration estimate against the daily budget', async () => {
     const { trace } = await runAgentic({
@@ -412,14 +423,7 @@ describe('ask_agentic accounting — an iteration that fails after its model cal
   });
 
   it('books the call at its whole reservation when its usage could not be read: input, output and thinking', async () => {
-    const response = {
-      candidates: [{ content: { parts: [{ text: 'x' }] } }],
-      usageMetadata: {
-        get promptTokenCount(): never {
-          throw new Error('usage unreadable');
-        },
-      },
-    };
+    const response = unreadableUsageResponse();
     const { result, trace } = await runAgentic({ ...ENFORCED, script: [{ raw: response }] });
 
     expect(result.isError).toBe(true);
@@ -465,14 +469,7 @@ describe('ask_agentic accounting — an iteration that fails after its model cal
   });
 
   it('reports the booked tokens and cost in the error when its response could not be read', async () => {
-    const response = {
-      candidates: [{ content: { parts: [{ text: 'x' }] } }],
-      usageMetadata: {
-        get promptTokenCount(): never {
-          throw new Error('usage unreadable');
-        },
-      },
-    };
+    const response = unreadableUsageResponse();
     const { result } = await runAgentic({ ...ENFORCED, script: [{ raw: response }] });
 
     expect(result.structuredContent).toEqual({

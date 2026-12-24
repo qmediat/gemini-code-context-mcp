@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-24
+
 ### Added
 
 - Gemini Helium (`gemini-helium`, listed among the Gemini 4 models; its id carries no version): a fast-tier model
@@ -41,6 +43,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lists before one without in the other categories of `status` (images, agents, unclassified ids).
 - Only the Gemini 4 ids the server lists are taken without a version: `gemini-helium` and its `-preview` twin.
   `gemini-neon`, `gemini-argon` and `gemini-carbon` stay `unknown`, so no alias picks them.
+
+### Dependencies
+
+- Runtime: `@google/genai` ^3.11.1 (was ^3.4.0), `@modelcontextprotocol/sdk` ^1.32.3, `better-sqlite3` ^13.2.0; the
+  repository's lockfile takes `hono` 4.13.28 ([GHSA-fchq-xxfc-3c5m](https://github.com/advisories/GHSA-fchq-xxfc-3c5m),
+  low: the AWS Lambda adapters, which this server does not use).
+- Development: `@babel/core` and `@babel/eslint-parser` 8.1.8, `eslint` 10.17.0, `jscpd` 5.4.4 (the duplicated lines
+  it now finds in six test files are folded into helpers; the baseline falls from 1,048 to 805 lines), `vitest` and
+  `@vitest/coverage-v8` 5.1.2, `@vitest/eslint-plugin` 1.6.28, `tsx` 4.23.16, `typescript` 7.1.2, `@types/node`
+  22.20.8; CI's GitHub Actions pins. `npm audit` on the repository reports none.
 
 ## [1.26.0] - 2026-12-08
 
