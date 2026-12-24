@@ -89,9 +89,7 @@ describe('continuation input bound', () => {
   });
 
   it("reserves on the preflight's count when the bytes/4 heuristic undercounts the prompt", () => {
-    // The prompt is 300 000 tokens; bytes/4 says 240 000 (a 20 % undercount). Four requests decode the whole cap,
-    // settled once Gemini 4's cache writes are billed.
-    const at = new Date('2027-01-12T00:00:00Z');
+    // The prompt is 300 000 tokens; bytes/4 says 240 000 (a 20 % undercount). Four requests decode the whole cap.
     const prompt = 300_000;
     const cap = 262_144;
     let billedInput = 0;
@@ -102,7 +100,7 @@ describe('continuation input bound', () => {
       cachedInputTokens: 0,
       outputTokens: 1_000,
       thinkingTokens: cap - 1_000,
-      at,
+      at: new Date('2027-01-12T00:00:00Z'), // settled at the cache-write rate the untimed reservation covers
     });
     const estimate = (countedInputTokens: number | undefined) =>
       estimatePreCallCostUsd({
@@ -114,7 +112,6 @@ describe('continuation input bound', () => {
         perRequestOutputTokens: 65_536,
         thinkingTokens: 2_048,
         coverMs: null,
-        at,
       });
     expect(estimate(undefined)).toBeLessThan(actual);
     expect(estimate(prompt)).toBeGreaterThanOrEqual(actual);
