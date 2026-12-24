@@ -55,7 +55,7 @@
           ]
         },
         "maxOutputTokens": {
-          "description": "Per-call opt-in cap on response length (tokens). OMIT for the default 'auto' behaviour — Gemini uses its model-default cap (per Google docs, equal to the model's advertised `outputTokenLimit`: 65,536 for Gemini 3.x / 2.5 Pro-tier; see ai.google.dev/gemini-api/docs/models/gemini-2.5-pro). Pass a smaller value when you want a bounded response (e.g. strict summary length, tighter budget per call). On any other model a value larger than the resolved model's limit is clamped down to it. Budget reservation always uses the effective cap (explicit OR model limit) as worst-case, so `GEMINI_DAILY_BUDGET_USD` bounds what a completed call books (a request aborted mid-stream is booked 0: docs/cost-model.md). On a model with long decode (Gemini 4: Argon, Carbon, Hydrogen, Neon) a value above its per-request limit is sent up to 1,048,576: a response that reaches the per-request limit continues in further requests until the model stops or the cap is reached, and the result's `continuationHops` counts them. Each continuation request bills the prompt again plus everything decoded before it, so a long decode costs more than one request; the budget reservation counts that input too. Use it when a high thinking level leaves no room for the answer (`errorCode: 'OUTPUT_CAP'`, thinking tokens count against the cap). An answer cut at the cap comes back with `truncated: true` and its `finishReason`.",
+          "description": "Per-call opt-in cap on response length (tokens). OMIT for the default 'auto' behaviour — Gemini uses its model-default cap (per Google docs, equal to the model's advertised `outputTokenLimit`: 65,536 for Gemini 3.x / 2.5 Pro-tier; see ai.google.dev/gemini-api/docs/models/gemini-2.5-pro). Pass a smaller value when you want a bounded response (e.g. strict summary length, tighter budget per call). On any other model a value larger than the resolved model's limit is clamped down to it. Budget reservation always uses the effective cap (explicit OR model limit) as worst-case, so `GEMINI_DAILY_BUDGET_USD` bounds what a completed call books (a request aborted mid-stream is booked 0: docs/cost-model.md). On a model with long decode (Gemini 4: Argon, Carbon, Hydrogen, Neon, Helium) a value above its per-request limit is sent up to 1,048,576: a response that reaches the per-request limit continues in further requests until the model stops or the cap is reached, and the result's `continuationHops` counts them. Each continuation request bills the prompt again plus everything decoded before it, so a long decode costs more than one request; the budget reservation counts that input too. Use it when a high thinking level leaves no room for the answer (`errorCode: 'OUTPUT_CAP'`, thinking tokens count against the cap). An answer cut at the cap comes back with `truncated: true` and its `finishReason`.",
           "type": "integer",
           "minimum": 1
         },
@@ -97,7 +97,7 @@
           }
         },
         "cachingMode": {
-          "description": "Cache strategy for the workspace context. **`'implicit'` (default since v1.14.0)** skips `caches.create` entirely; file content is sent inline every call and Gemini 2.5+/3 Pro applies its automatic implicit caching on the repeated workspace prefix when prefix matches across calls. Optimised for the review→edit→review workflow — no 60–180 s rebuild wait when files change between queries. **`'explicit'`** builds a Gemini Context Cache via `caches.create` — guaranteed ~75% discount on cached input tokens, but pays the rebuild cost on every file change. Use explicit when you need predictable per-call costs more than warm-path latency; the trade-off is documented in Gemini's docs as 'no cost saving guarantee' for implicit caching. Hit rate is observable via `status.structuredContent.caching.implicitHitRate`. Operator-level override available via env `GEMINI_CODE_CONTEXT_CACHING_MODE`. A model without `createCachedContent` (the Gemini 4 models: `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`) runs `'explicit'` as `'implicit'`; when the Context Cache cannot be built or recorded, the files go without a cache; either way the response says what ran in `cachingMode` and why in `cachingModeNote`.",
+          "description": "Cache strategy for the workspace context. **`'implicit'` (default since v1.14.0)** skips `caches.create` entirely; file content is sent inline every call and Gemini 2.5+/3 Pro applies its automatic implicit caching on the repeated workspace prefix when prefix matches across calls. Optimised for the review→edit→review workflow — no 60–180 s rebuild wait when files change between queries. **`'explicit'`** builds a Gemini Context Cache via `caches.create` — guaranteed ~75% discount on cached input tokens, but pays the rebuild cost on every file change. Use explicit when you need predictable per-call costs more than warm-path latency; the trade-off is documented in Gemini's docs as 'no cost saving guarantee' for implicit caching. Hit rate is observable via `status.structuredContent.caching.implicitHitRate`. Operator-level override available via env `GEMINI_CODE_CONTEXT_CACHING_MODE`. A model without `createCachedContent` (the Gemini 4 models: `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-helium`) runs `'explicit'` as `'implicit'`; when the Context Cache cannot be built or recorded, the files go without a cache; either way the response says what ran in `cachingMode` and why in `cachingModeNote`.",
           "type": "string",
           "enum": [
             "explicit",
@@ -260,7 +260,7 @@
           "type": "boolean"
         },
         "maxOutputTokens": {
-          "description": "Per-call opt-in cap on response length (tokens). OMIT for auto — Gemini uses its model-default cap (per Google docs, equal to the model's advertised `outputTokenLimit`: 65,536 for Gemini 3.x / 2.5 Pro-tier; see ai.google.dev/gemini-api/docs/models/gemini-2.5-pro). Pass a smaller value to bound a specific call (e.g. `maxOutputTokens: 16384` for a tight code-review summary). On any other model a value larger than the resolved model's limit is clamped to it. Operators who want EVERY call at full model capacity set `GEMINI_CODE_CONTEXT_FORCE_MAX_OUTPUT=true` at MCP-host level — that env override is still beaten by this per-call field. On a model with long decode (Gemini 4: Argon, Carbon, Hydrogen, Neon) a value above its per-request limit is sent up to 1,048,576: a response that reaches the per-request limit continues in further requests until the model stops or the cap is reached, and the result's `continuationHops` counts them. Each continuation request bills the prompt again plus everything decoded before it, so a long decode costs more than one request; the budget reservation counts that input too. Use it when a high thinking level leaves no room for the answer (`errorCode: 'OUTPUT_CAP'`, thinking tokens count against the cap). An answer cut at the cap comes back with `truncated: true` and its `finishReason`.",
+          "description": "Per-call opt-in cap on response length (tokens). OMIT for auto — Gemini uses its model-default cap (per Google docs, equal to the model's advertised `outputTokenLimit`: 65,536 for Gemini 3.x / 2.5 Pro-tier; see ai.google.dev/gemini-api/docs/models/gemini-2.5-pro). Pass a smaller value to bound a specific call (e.g. `maxOutputTokens: 16384` for a tight code-review summary). On any other model a value larger than the resolved model's limit is clamped to it. Operators who want EVERY call at full model capacity set `GEMINI_CODE_CONTEXT_FORCE_MAX_OUTPUT=true` at MCP-host level — that env override is still beaten by this per-call field. On a model with long decode (Gemini 4: Argon, Carbon, Hydrogen, Neon, Helium) a value above its per-request limit is sent up to 1,048,576: a response that reaches the per-request limit continues in further requests until the model stops or the cap is reached, and the result's `continuationHops` counts them. Each continuation request bills the prompt again plus everything decoded before it, so a long decode costs more than one request; the budget reservation counts that input too. Use it when a high thinking level leaves no room for the answer (`errorCode: 'OUTPUT_CAP'`, thinking tokens count against the cap). An answer cut at the cap comes back with `truncated: true` and its `finishReason`.",
           "type": "integer",
           "minimum": 1
         },
@@ -299,7 +299,7 @@
           ]
         },
         "cachingMode": {
-          "description": "Cache strategy for the workspace context. **`'implicit'` (default since v1.14.0)** skips `caches.create` entirely; file content is sent inline every call and Gemini 2.5+/3 Pro applies its automatic implicit caching on the repeated workspace prefix when prefix matches across calls. Optimised for the edit→review→edit cycle — no rebuild wait when files change between queries. **`'explicit'`** builds a Gemini Context Cache via `caches.create` — guaranteed ~75% discount on cached input tokens, but pays the 60–180 s rebuild cost on every file change. Note: `code({ codeExecution: true })` always forces inline content (Gemini rejects `cachedContent` + `tools` simultaneously), so `cachingMode` has no effect when codeExecution is enabled. Hit rate observable via `status.structuredContent.caching.implicitHitRate`. Operator-level override: env `GEMINI_CODE_CONTEXT_CACHING_MODE`. A model without `createCachedContent` (the Gemini 4 models: `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`) runs `'explicit'` as `'implicit'`; when the Context Cache cannot be built or recorded, the files go without a cache; either way the response says what ran in `cachingMode` and why in `cachingModeNote`.",
+          "description": "Cache strategy for the workspace context. **`'implicit'` (default since v1.14.0)** skips `caches.create` entirely; file content is sent inline every call and Gemini 2.5+/3 Pro applies its automatic implicit caching on the repeated workspace prefix when prefix matches across calls. Optimised for the edit→review→edit cycle — no rebuild wait when files change between queries. **`'explicit'`** builds a Gemini Context Cache via `caches.create` — guaranteed ~75% discount on cached input tokens, but pays the 60–180 s rebuild cost on every file change. Note: `code({ codeExecution: true })` always forces inline content (Gemini rejects `cachedContent` + `tools` simultaneously), so `cachingMode` has no effect when codeExecution is enabled. Hit rate observable via `status.structuredContent.caching.implicitHitRate`. Operator-level override: env `GEMINI_CODE_CONTEXT_CACHING_MODE`. A model without `createCachedContent` (the Gemini 4 models: `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-helium`) runs `'explicit'` as `'implicit'`; when the Context Cache cannot be built or recorded, the files go without a cache; either way the response says what ran in `cachingMode` and why in `cachingModeNote`.",
           "type": "string",
           "enum": [
             "explicit",
@@ -386,15 +386,15 @@ workspace:       <tmp>/workspace
 auth source:     env-var (gold...-key)
 default model:   latest-pro-thinking
 budget:          $5.00/day (today: $0.0000)
-available models (68):
+available models (74):
   - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)
   - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)
   - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)
   - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)
   - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)
   - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)
-  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)
-  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)
+  - gemini-5-flash (1,048,576 in / 65,536 out, thinking, no explicit cache)
+  - gemini-4.1-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)
 
 workspace cache: (none yet — ask or code will create it)
 
@@ -451,6 +451,24 @@ usage:
       "inputTokenLimit": 1048576,
       "supportsThinking": true,
       "supportsCaching": true
+    },
+    {
+      "id": "gemini-5-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4.1-hydrogen",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-helium",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
     },
     {
       "id": "gemini-4-hydrogen",
@@ -549,24 +567,6 @@ usage:
       "supportsCaching": false
     },
     {
-      "id": "gemini-omni-flash-preview",
-      "inputTokenLimit": 131072,
-      "supportsThinking": true,
-      "supportsCaching": false
-    },
-    {
-      "id": "gemini-omni-1.2-flash",
-      "inputTokenLimit": 131072,
-      "supportsThinking": true,
-      "supportsCaching": false
-    },
-    {
-      "id": "gemini-omni-1.1-flash",
-      "inputTokenLimit": 131072,
-      "supportsThinking": true,
-      "supportsCaching": false
-    },
-    {
       "id": "gemini-4-live-translate",
       "inputTokenLimit": 16384,
       "supportsThinking": false,
@@ -609,20 +609,20 @@ usage:
       "supportsCaching": false
     },
     {
-      "id": "nano-banana-pro-preview",
+      "id": "gemini-omni-flash-preview",
       "inputTokenLimit": 131072,
       "supportsThinking": true,
       "supportsCaching": false
     },
     {
-      "id": "gemini-nano-banana-3",
+      "id": "gemini-omni-1.2-flash",
       "inputTokenLimit": 131072,
       "supportsThinking": true,
       "supportsCaching": false
     },
     {
-      "id": "gemini-nano-banana-2.1",
-      "inputTokenLimit": 65536,
+      "id": "gemini-omni-1.1-flash",
+      "inputTokenLimit": 131072,
       "supportsThinking": true,
       "supportsCaching": false
     },
@@ -660,6 +660,24 @@ usage:
       "id": "gemini-2.5-flash-image",
       "inputTokenLimit": 32768,
       "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "nano-banana-pro-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-3",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-2.1",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
       "supportsCaching": false
     },
     {
@@ -753,6 +771,18 @@ usage:
       "supportsCaching": false
     },
     {
+      "id": "gemini-3.5-transcribe",
+      "inputTokenLimit": 98304,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-computer-use-preview-10-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
       "id": "genie-4",
       "inputTokenLimit": 1048576,
       "supportsThinking": false,
@@ -783,20 +813,26 @@ usage:
       "supportsCaching": true
     },
     {
+      "id": "gemini-neon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
       "id": "gemini-decision-1",
       "inputTokenLimit": 262144,
       "supportsThinking": false,
       "supportsCaching": false
     },
     {
-      "id": "gemini-3.5-transcribe",
-      "inputTokenLimit": 98304,
-      "supportsThinking": false,
+      "id": "gemini-carbon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
       "supportsCaching": false
     },
     {
-      "id": "gemini-2.5-computer-use-preview-10-2025",
-      "inputTokenLimit": 131072,
+      "id": "gemini-argon",
+      "inputTokenLimit": 1048576,
       "supportsThinking": true,
       "supportsCaching": false
     },
@@ -846,7 +882,7 @@ usage:
     "explicitRebuildCount": 0,
     "inlineCallCount": 0
   },
-  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.0000)\navailable models (68):\n  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)\n  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)\n  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)\n  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         0\n  cached tokens: 0\n  input tokens:  0\n  total cost:    $0.0000\n  last 24h:      $0.0000"
+  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.0000)\navailable models (74):\n  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)\n  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)\n  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)\n  - gemini-5-flash (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4.1-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         0\n  cached tokens: 0\n  input tokens:  0\n  total cost:    $0.0000\n  last 24h:      $0.0000"
 }
 
 ## 2. ask {"prompt":"Answer in at most three sentences. What does hashFile in src/indexer/hasher.ts cache, and what makes it hash again?"}
@@ -1723,15 +1759,15 @@ workspace:       <tmp>/workspace
 auth source:     env-var (gold...-key)
 default model:   latest-pro-thinking
 budget:          $5.00/day (today: $0.1399)
-available models (68):
+available models (74):
   - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)
   - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)
   - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)
   - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)
   - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)
   - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)
-  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)
-  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)
+  - gemini-5-flash (1,048,576 in / 65,536 out, thinking, no explicit cache)
+  - gemini-4.1-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)
 
 workspace cache: (none yet — ask or code will create it)
 
@@ -1794,6 +1830,24 @@ caching (24h):
       "inputTokenLimit": 1048576,
       "supportsThinking": true,
       "supportsCaching": true
+    },
+    {
+      "id": "gemini-5-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4.1-hydrogen",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-helium",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
     },
     {
       "id": "gemini-4-hydrogen",
@@ -1892,24 +1946,6 @@ caching (24h):
       "supportsCaching": false
     },
     {
-      "id": "gemini-omni-flash-preview",
-      "inputTokenLimit": 131072,
-      "supportsThinking": true,
-      "supportsCaching": false
-    },
-    {
-      "id": "gemini-omni-1.2-flash",
-      "inputTokenLimit": 131072,
-      "supportsThinking": true,
-      "supportsCaching": false
-    },
-    {
-      "id": "gemini-omni-1.1-flash",
-      "inputTokenLimit": 131072,
-      "supportsThinking": true,
-      "supportsCaching": false
-    },
-    {
       "id": "gemini-4-live-translate",
       "inputTokenLimit": 16384,
       "supportsThinking": false,
@@ -1952,20 +1988,20 @@ caching (24h):
       "supportsCaching": false
     },
     {
-      "id": "nano-banana-pro-preview",
+      "id": "gemini-omni-flash-preview",
       "inputTokenLimit": 131072,
       "supportsThinking": true,
       "supportsCaching": false
     },
     {
-      "id": "gemini-nano-banana-3",
+      "id": "gemini-omni-1.2-flash",
       "inputTokenLimit": 131072,
       "supportsThinking": true,
       "supportsCaching": false
     },
     {
-      "id": "gemini-nano-banana-2.1",
-      "inputTokenLimit": 65536,
+      "id": "gemini-omni-1.1-flash",
+      "inputTokenLimit": 131072,
       "supportsThinking": true,
       "supportsCaching": false
     },
@@ -2003,6 +2039,24 @@ caching (24h):
       "id": "gemini-2.5-flash-image",
       "inputTokenLimit": 32768,
       "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "nano-banana-pro-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-3",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-2.1",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
       "supportsCaching": false
     },
     {
@@ -2096,6 +2150,18 @@ caching (24h):
       "supportsCaching": false
     },
     {
+      "id": "gemini-3.5-transcribe",
+      "inputTokenLimit": 98304,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-computer-use-preview-10-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
       "id": "genie-4",
       "inputTokenLimit": 1048576,
       "supportsThinking": false,
@@ -2126,20 +2192,26 @@ caching (24h):
       "supportsCaching": true
     },
     {
+      "id": "gemini-neon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
       "id": "gemini-decision-1",
       "inputTokenLimit": 262144,
       "supportsThinking": false,
       "supportsCaching": false
     },
     {
-      "id": "gemini-3.5-transcribe",
-      "inputTokenLimit": 98304,
-      "supportsThinking": false,
+      "id": "gemini-carbon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
       "supportsCaching": false
     },
     {
-      "id": "gemini-2.5-computer-use-preview-10-2025",
-      "inputTokenLimit": 131072,
+      "id": "gemini-argon",
+      "inputTokenLimit": 1048576,
       "supportsThinking": true,
       "supportsCaching": false
     },
@@ -2189,7 +2261,7 @@ caching (24h):
     "explicitRebuildCount": 0,
     "inlineCallCount": 0
   },
-  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.1399)\navailable models (68):\n  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)\n  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)\n  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)\n  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         6\n  cached tokens: 53,330\n  input tokens:  9,868\n  total cost:    $0.1399\n  last 24h:      $0.1399\n\ncaching (24h):\n  mode:          mixed\n  calls:         4\n  implicit hits: 2/2 calls\n  implicit hit-rate (input tokens): 85.7%"
+  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.1399)\navailable models (74):\n  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)\n  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)\n  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)\n  - gemini-5-flash (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4.1-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         6\n  cached tokens: 53,330\n  input tokens:  9,868\n  total cost:    $0.1399\n  last 24h:      $0.1399\n\ncaching (24h):\n  mode:          mixed\n  calls:         4\n  implicit hits: 2/2 calls\n  implicit hit-rate (input tokens): 85.7%"
 }
 
 ## 9. clear {}
@@ -2206,15 +2278,15 @@ workspace:       <tmp>/workspace
 auth source:     env-var (gold...-key)
 default model:   latest-pro-thinking
 budget:          $5.00/day (today: $0.1399)
-available models (68):
+available models (74):
   - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)
   - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)
   - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)
   - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)
   - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)
   - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)
-  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)
-  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)
+  - gemini-5-flash (1,048,576 in / 65,536 out, thinking, no explicit cache)
+  - gemini-4.1-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)
 
 workspace cache: (none yet — ask or code will create it)
 
@@ -2277,6 +2349,24 @@ caching (24h):
       "inputTokenLimit": 1048576,
       "supportsThinking": true,
       "supportsCaching": true
+    },
+    {
+      "id": "gemini-5-flash",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-4.1-hydrogen",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-helium",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
     },
     {
       "id": "gemini-4-hydrogen",
@@ -2375,24 +2465,6 @@ caching (24h):
       "supportsCaching": false
     },
     {
-      "id": "gemini-omni-flash-preview",
-      "inputTokenLimit": 131072,
-      "supportsThinking": true,
-      "supportsCaching": false
-    },
-    {
-      "id": "gemini-omni-1.2-flash",
-      "inputTokenLimit": 131072,
-      "supportsThinking": true,
-      "supportsCaching": false
-    },
-    {
-      "id": "gemini-omni-1.1-flash",
-      "inputTokenLimit": 131072,
-      "supportsThinking": true,
-      "supportsCaching": false
-    },
-    {
       "id": "gemini-4-live-translate",
       "inputTokenLimit": 16384,
       "supportsThinking": false,
@@ -2435,20 +2507,20 @@ caching (24h):
       "supportsCaching": false
     },
     {
-      "id": "nano-banana-pro-preview",
+      "id": "gemini-omni-flash-preview",
       "inputTokenLimit": 131072,
       "supportsThinking": true,
       "supportsCaching": false
     },
     {
-      "id": "gemini-nano-banana-3",
+      "id": "gemini-omni-1.2-flash",
       "inputTokenLimit": 131072,
       "supportsThinking": true,
       "supportsCaching": false
     },
     {
-      "id": "gemini-nano-banana-2.1",
-      "inputTokenLimit": 65536,
+      "id": "gemini-omni-1.1-flash",
+      "inputTokenLimit": 131072,
       "supportsThinking": true,
       "supportsCaching": false
     },
@@ -2486,6 +2558,24 @@ caching (24h):
       "id": "gemini-2.5-flash-image",
       "inputTokenLimit": 32768,
       "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "nano-banana-pro-preview",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-3",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-nano-banana-2.1",
+      "inputTokenLimit": 65536,
+      "supportsThinking": true,
       "supportsCaching": false
     },
     {
@@ -2579,6 +2669,18 @@ caching (24h):
       "supportsCaching": false
     },
     {
+      "id": "gemini-3.5-transcribe",
+      "inputTokenLimit": 98304,
+      "supportsThinking": false,
+      "supportsCaching": false
+    },
+    {
+      "id": "gemini-2.5-computer-use-preview-10-2025",
+      "inputTokenLimit": 131072,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
       "id": "genie-4",
       "inputTokenLimit": 1048576,
       "supportsThinking": false,
@@ -2609,20 +2711,26 @@ caching (24h):
       "supportsCaching": true
     },
     {
+      "id": "gemini-neon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
+      "supportsCaching": false
+    },
+    {
       "id": "gemini-decision-1",
       "inputTokenLimit": 262144,
       "supportsThinking": false,
       "supportsCaching": false
     },
     {
-      "id": "gemini-3.5-transcribe",
-      "inputTokenLimit": 98304,
-      "supportsThinking": false,
+      "id": "gemini-carbon",
+      "inputTokenLimit": 1048576,
+      "supportsThinking": true,
       "supportsCaching": false
     },
     {
-      "id": "gemini-2.5-computer-use-preview-10-2025",
-      "inputTokenLimit": 131072,
+      "id": "gemini-argon",
+      "inputTokenLimit": 1048576,
       "supportsThinking": true,
       "supportsCaching": false
     },
@@ -2672,5 +2780,5 @@ caching (24h):
     "explicitRebuildCount": 0,
     "inlineCallCount": 0
   },
-  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.1399)\navailable models (68):\n  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)\n  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)\n  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)\n  - gemini-4-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-3.8-flash (1,048,576 in / 65,536 out, thinking)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         6\n  cached tokens: 53,330\n  input tokens:  9,868\n  total cost:    $0.1399\n  last 24h:      $0.1399\n\ncaching (24h):\n  mode:          mixed\n  calls:         4\n  implicit hits: 2/2 calls\n  implicit hit-rate (input tokens): 85.7%"
+  "responseText": "workspace:       <tmp>/workspace\nauth source:     env-var (gold...-key)\ndefault model:   latest-pro-thinking\nbudget:          $5.00/day (today: $0.1399)\navailable models (74):\n  - gemini-4-neon (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4-carbon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-4-argon (1,048,576 in / 32,768 out, thinking, no explicit cache)\n  - gemini-3.1-pro-preview (1,048,576 in / 65,536 out, thinking)\n  - gemini-2.5-pro (1,048,576 in / 65,536 out, thinking)\n  - gemini-pro-latest (1,048,576 in / 65,536 out, thinking)\n  - gemini-5-flash (1,048,576 in / 65,536 out, thinking, no explicit cache)\n  - gemini-4.1-hydrogen (1,048,576 in / 65,536 out, thinking, no explicit cache)\n\nworkspace cache: (none yet — ask or code will create it)\n\nusage:\n  calls:         6\n  cached tokens: 53,330\n  input tokens:  9,868\n  total cost:    $0.1399\n  last 24h:      $0.1399\n\ncaching (24h):\n  mode:          mixed\n  calls:         4\n  implicit hits: 2/2 calls\n  implicit hit-rate (input tokens): 85.7%"
 }

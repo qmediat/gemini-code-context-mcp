@@ -4,6 +4,7 @@ import {
   type PricingEntry,
   estimateCostUsd,
   estimatePreCallCostUsd,
+  estimateReservationUsd,
   isPricedId,
   microsToDollars,
   pricedRow,
@@ -89,7 +90,7 @@ describe('cost estimator', () => {
         4 + 0.2 + 20,
         9,
       );
-      for (const at of [new Date('2026-11-14T00:00:00Z'), new Date('2027-06-01T00:00:00Z')]) {
+      for (const at of [new Date('2026-11-14T00:00:00Z'), new Date('2027-01-11T00:00:00Z')]) {
         expect(cost('gemini-4-hydrogen', { at })).toBeCloseTo(1.5 + 0.075 + 7.5, 9);
       }
     });
@@ -116,6 +117,35 @@ describe('cost estimator', () => {
           9,
         );
       }
+    });
+
+    it('Gemini 4 bills uncached input of a request of 4,096+ tokens at 1.25x from 2027-01-12 UTC; Gemini 3 does not', () => {
+      const settled = (model: string, at: string, uncached: number): number =>
+        estimateCostUsd({
+          model,
+          uncachedInputTokens: uncached,
+          cachedInputTokens: 1_000,
+          outputTokens: 0,
+          at: new Date(at),
+        });
+      const before = '2027-01-11T23:59:59Z';
+      const after = '2027-01-12T00:00:00Z';
+      expect(settled('gemini-4-neon', before, 1_000_000)).toBeCloseTo(3 + 0.00015, 9);
+      expect(settled('gemini-4-neon', after, 1_000_000)).toBeCloseTo(3 * 1.25 + 0.00015, 9);
+      // 3,095 + 1,000 cached = 4,095 input tokens, below the size that writes: 3,095 x 3 + 1,000 x 0.15 per 1M.
+      expect(settled('gemini-4-neon', after, 3_095)).toBeCloseTo(0.009435, 12);
+      expect(settled('gemini-3.1-pro-preview', after, 1_000_000)).toBeCloseTo(4 + 0.0004, 9);
+      // A reservation's input is an estimate the real prompt can exceed: it reserves the written rate at any size.
+      const reserve = {
+        model: 'gemini-helium',
+        cachedInputTokens: 0,
+        outputTokens: 0,
+        at: new Date(after),
+      };
+      expect(estimateReservationUsd({ ...reserve, uncachedInputTokens: 4_000 }, 0)).toBeCloseTo(
+        0.0075,
+        12,
+      );
     });
 
     it('an estimate without `at` prices at the current date', () => {
@@ -221,7 +251,7 @@ describe('cost estimator', () => {
     });
 
     it('a call without a timeout reserves at every rate announced', () => {
-      expect(reservedInputRate('2026-10-16T12:00:00Z', null)).toBeCloseTo(4, 9);
+      expect(reservedInputRate('2026-10-16T12:00:00Z', null)).toBeCloseTo(4 * 1.25, 9);
     });
 
     it('an untimed reservation takes each component at its dearest from now on, overrides included', async () => {
@@ -244,7 +274,7 @@ describe('cost estimator', () => {
           at: new Date(at),
         });
       const january = reserve('2027-01-15T12:00:00Z');
-      expect(january).toBeCloseTo(1.5 + 20, 9);
+      expect(january).toBeCloseTo(1.5 * 1.25 + 20, 9);
       expect(reserve('2026-12-15T12:00:00Z')).toBeGreaterThanOrEqual(january);
     });
 

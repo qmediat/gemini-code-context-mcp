@@ -100,6 +100,7 @@ describe('continuation input bound', () => {
       cachedInputTokens: 0,
       outputTokens: 1_000,
       thinkingTokens: cap - 1_000,
+      at: new Date('2027-01-12T00:00:00Z'), // settled at the cache-write rate the untimed reservation covers
     });
     const estimate = (countedInputTokens: number | undefined) =>
       estimatePreCallCostUsd({

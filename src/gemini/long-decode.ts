@@ -9,7 +9,7 @@
  */
 
 import { logger } from '../utils/logger.js';
-import { categorizeModel, isTextGenCategory } from './model-taxonomy.js';
+import { categorizeModel, isGemini4Id, isTextGenCategory } from './model-taxonomy.js';
 import type { PreflightInput } from './token-counter.js';
 
 /** The most a Gemini 4 decode can produce over all its requests. */
@@ -17,9 +17,6 @@ export const LONG_DECODE_TOTAL_TOKENS = 1_048_576;
 
 /** The most one streaming request decodes before it stops with `CONTINUATION` (a non-streaming one: 32 768). */
 export const LONG_DECODE_STREAM_REQUEST_TOKENS = 65_536;
-
-/** A text model of the Gemini 4 family (`gemini-4-<codename>`, `gemini-4.1-<codename>`, their `-preview` twins). */
-const GEMINI_4_ID = /^gemini-4(?:\.\d+)?-/i;
 
 /** The API a client was built for: the Gemini Developer API (an API key) or Vertex AI. */
 export type ApiBackend = 'developer' | 'vertex';
@@ -30,7 +27,7 @@ export type ApiBackend = 'developer' | 'vertex';
  * whatever the shape of its id. The model registry carries it beside the advertised input and output limits.
  */
 export function longDecodeTokenLimitOf(modelId: string, backend: ApiBackend): number | null {
-  if (backend !== 'developer' || !GEMINI_4_ID.test(modelId)) return null;
+  if (backend !== 'developer' || !isGemini4Id(modelId)) return null;
   return isTextGenCategory(categorizeModel(modelId)) ? LONG_DECODE_TOTAL_TOKENS : null;
 }
 
