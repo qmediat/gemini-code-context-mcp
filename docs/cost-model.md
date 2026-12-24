@@ -40,7 +40,7 @@ earlier models do not change. The estimator bills the uncached input of such a r
 (an override's included) from 00:00 UTC on 2027-01-12 — Google names no time zone, and UTC is never later than US
 time. It is an upper bound: the API reports no count of written tokens, and Google bills a trailing window of up to
 2,050 tokens of each request at the plain input rate ([KNOWN-DEFICITS.md](KNOWN-DEFICITS.md)). A reservation of a call
-that may settle on or after that day reserves the written rate.
+that may settle on or after that day reserves the written rate, whatever the size of its estimated input.
 
 Rules the estimator keeps, so a daily budget stays an upper bound:
 
@@ -193,7 +193,7 @@ and reported in the error (token fields, `costEstimateUsd`, `continuationHops`).
 
 `GEMINI_DAILY_BUDGET_USD` is an **atomic** reservation, not a read-then-act check. From v1.0.3 onward:
 
-1. After the workspace is scanned and the model resolved, we compute a conservative cost estimate: `input_tokens × input_rate + maxOutputTokens × output_rate + thinkingBudget × output_rate`, where `input_tokens` is the larger of `workspace_bytes ÷ 4 + prompt_chars ÷ 4` and the preflight's count when it ran, plus the input every continuation request bills again on a Gemini 4 long decode ([above](#long-decode-on-gemini-4)); on a Gemini 4 model, for at least 4,096 input tokens and a call that may settle on or after 2027-01-12, the input rate is the cache-write rate (1.25 ×) ([above](#the-estimators-rates)).
+1. After the workspace is scanned and the model resolved, we compute a conservative cost estimate: `input_tokens × input_rate + maxOutputTokens × output_rate + thinkingBudget × output_rate`, where `input_tokens` is the larger of `workspace_bytes ÷ 4 + prompt_chars ÷ 4` and the preflight's count when it ran, plus the input every continuation request bills again on a Gemini 4 long decode ([above](#long-decode-on-gemini-4)); on a Gemini 4 model, for a call that may settle on or after 2027-01-12, the input rate is the cache-write rate (1.25 ×) whatever the estimated size — the real prompt can reach 4,096 tokens where the estimate does not ([above](#the-estimators-rates)).
 2. That estimate is inserted into the usage-metrics table inside a `BEGIN IMMEDIATE` SQLite transaction. Concurrent tool calls are serialised by SQLite's reserved lock — if the reservation would push cumulative spend over the cap, the transaction rolls back and the tool returns `Daily budget cap would be exceeded: spent $X + estimate $Y > cap $Z`.
 3. The `generateContent` call carries an explicit `maxOutputTokens` matching the estimate (every request of a long decode carries the same cap), so a runaway response cannot exceed what was reserved.
 4. On success, the estimate row is overwritten with the measured cost (typically lower — finalize corrects the over-estimate). On failure, the reservation is cancelled so its headroom comes back — unless one or more requests of the call had completed (`ask` / `code`: a long decode whose continuation request failed, met a stale cache or timed out): those were billed, so the row is settled at their measured cost and only the rest of the reservation comes back. An `ask_agentic` pass whose model call completed is booked the same way when the pass fails afterwards ([below](#what-is-booked-when-a-call-fails)).

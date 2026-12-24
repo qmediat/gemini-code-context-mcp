@@ -27,10 +27,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   input tokens writes to its implicit cache at 1.25 × the input rate from that day
   ([caching page](https://aistudio.google.com/docs/caching), read 2026-12-24). The cost estimate and the daily-budget
   reservation bill the uncached input of such a request at 1.25 × from 00:00 UTC on 2027-01-12 — on every Gemini 4
-  model, an override's rates included; cached input keeps its rate, and Gemini 3 and earlier models do not change. A
+  model, an override's rates included; cached input keeps its rate. A reservation's input is an estimate, so a Gemini 4
+  reservation bills the written rate whatever its estimated size; a settled call is sized by the input it reported. A
   call without a timeout reserves at the written rate already, so its reservation grows by a quarter of its input
-  cost. The API reports no count of written tokens: the estimate is an upper bound
-  ([`docs/KNOWN-DEFICITS.md`](docs/KNOWN-DEFICITS.md)).
+  cost. The rows of Gemini 3 and earlier models do not change, but an unpriced Gemini 3 id and the rolling aliases
+  (`gemini-pro-latest`, `gemini-flash-latest`) are priced at their category's dearest rate, which from 2027-01-12
+  includes the written rate of the category's Gemini 4 rows. The API reports no count of written tokens: the estimate
+  is an upper bound ([`docs/KNOWN-DEFICITS.md`](docs/KNOWN-DEFICITS.md)).
+- **The model listing is one order, whatever order the API lists the models in.** Within a category and cost tier
+  the version decides first (`gemini-5-flash` and `gemini-4.1-flash` above `gemini-helium` above `gemini-4-hydrogen`
+  above `gemini-3.8-flash`), then a Gemini 4 codename's rank, then the id. Before, two models with the same tier could
+  be listed — and an alias resolved — differently for two orders of the same list. An id with a version now also
+  lists before one without in the other categories of `status` (images, agents, unclassified ids).
+- Only the Gemini 4 ids the server lists are taken without a version: `gemini-helium` and its `-preview` twin.
+  `gemini-neon`, `gemini-argon` and `gemini-carbon` stay `unknown`, so no alias picks them.
 
 ## [1.26.0] - 2026-12-08
 

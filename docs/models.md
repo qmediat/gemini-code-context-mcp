@@ -53,7 +53,7 @@ caller takes responsibility).
 Gemini 4 ships its models under a codename with no `pro` / `flash` token. `gemini-4-neon`, `gemini-4-carbon` and
 `gemini-4-argon` are the premium reasoning tier; `gemini-4-hydrogen` — Google's successor of 3.8 Flash — and
 `gemini-helium` are the fast tier. Helium's id carries no version; Google lists it among the Gemini 4 models, and the
-server treats it as one (the cache-write rate, implicit caching only, long decode). Hydrogen and Neon take
+server treats it (and only the versionless ids it lists — `gemini-neon` stays `unknown`) as one (the cache-write rate, implicit caching only, long decode). Hydrogen and Neon take
 `thinkingLevel: "XHIGH"` (Argon and Carbon answer it with a 400, Neon answers `MINIMAL` with a 400); which levels
 Helium takes is not measured — a level it refuses is Gemini's 400. Among same-tier models the listing order decides an
 alias (below): `latest-pro` and `latest-pro-thinking` resolve to `gemini-4-neon` when the key lists it, else
@@ -104,10 +104,11 @@ text categories first (reasoning, fast, lite, then the rest), the cost tier, ver
 `-latest` aliases (their target is never newer than the newest versioned ID — measured 2026-10-16: `gemini-pro-latest`
 serves `gemini-3.1-pro-preview`, `gemini-flash-latest` `gemini-3.8-flash`, `gemini-flash-lite-latest`
 `gemini-3.5-flash-lite`; each alias is priced at the dearest rate of its target's category, see
-[cost-model.md](cost-model.md)), the ID descending with version numbers compared as
-numbers (`3.10` above `3.9`), and a GA ID before its `-preview` twin; among Gemini 4 ids of one version the codename
-Google shipped last wins (argon, carbon, hydrogen, neon, helium — never the alphabet; `gemini-helium` is version 4).
-So `gemini-helium` wins over `gemini-4-hydrogen`. So `gemini-4-neon` wins over
+[cost-model.md](cost-model.md)), the version descending (`3.10` above `3.9`; an ID with a version before one without;
+`gemini-helium` is version 4), among Gemini 4 ids of one version the codename Google shipped last (argon, carbon,
+hydrogen, neon, helium — never the alphabet), the ID descending, and a GA ID before its `-preview` twin — one order,
+whatever order the API lists the models in. So `gemini-5-flash` and `gemini-4.1-flash` win over `gemini-helium`,
+which wins over `gemini-4-hydrogen`, which wins over `gemini-3.8-flash`. So `gemini-4-neon` wins over
 `gemini-4-carbon` and `gemini-4-argon`, all three over `gemini-3.1-pro-preview` and `gemini-pro-latest`, and every alias resolves to a versioned model whenever one is listed.
 Guaranteed to NOT pick up `nano-banana-pro-preview` even if it's in your
 model list.

@@ -96,8 +96,16 @@ export const GEMINI_4_CODENAMES: readonly string[] = GEMINI_4_MODELS.map((m) => 
 /** `gemini-4[.N]-<word>…`: a Gemini 4 id with its version. */
 const VERSIONED_GEMINI_4 = /^gemini-(4(?:\.\d+)?)-([a-z]*)/i;
 
-/** `gemini-<codename>[-…]`: a Gemini 4 codename's id without a version. */
-const VERSIONLESS_GEMINI_4 = new RegExp(`^gemini-(${GEMINI_4_CODENAMES.join('|')})(?:-|$)`, 'i');
+/** The Gemini 4 models whose id carries no version (`gemini-helium`): only the ids `GEMINI_4_MODELS` lists. */
+const VERSIONLESS_MODELS: readonly Gemini4Model[] = GEMINI_4_MODELS.filter(
+  (m) => !VERSIONED_GEMINI_4.test(m.id),
+);
+
+/** The versionless model `modelId` is — its id exactly, or its `-preview` twin — or `undefined`. */
+function versionlessModelOf(modelId: string): Gemini4Model | undefined {
+  const base = modelId.replace(/-preview$/i, '').toLowerCase();
+  return VERSIONLESS_MODELS.find((m) => m.id === base);
+}
 
 /** What a Gemini 4 id says of itself. */
 export interface Gemini4Id {
@@ -108,15 +116,15 @@ export interface Gemini4Id {
 }
 
 /**
- * The one test of "is this a Gemini 4 model": `gemini-4[.N]-…`, or a codename of `GEMINI_4_CODENAMES` without a
- * version (`gemini-<codename>`, its `-preview` twin and variants); `null` for any other id.
+ * The one test of "is this a Gemini 4 model": `gemini-4[.N]-…`, or a versionless id `GEMINI_4_MODELS` lists
+ * (`gemini-helium`) or its `-preview` twin; `null` for any other id (`gemini-neon` included).
  */
 export function gemini4IdOf(modelId: string): Gemini4Id | null {
   const versioned = VERSIONED_GEMINI_4.exec(modelId);
   if (versioned)
     return { version: versioned[1] ?? '4', codename: (versioned[2] ?? '').toLowerCase() };
-  const bare = VERSIONLESS_GEMINI_4.exec(modelId);
-  return bare ? { version: '4', codename: (bare[1] ?? '').toLowerCase() } : null;
+  const bare = versionlessModelOf(modelId);
+  return bare ? { version: '4', codename: bare.codename } : null;
 }
 
 /** True for a Gemini 4 model id (`gemini4IdOf`). */
@@ -124,9 +132,16 @@ export function isGemini4Id(modelId: string): boolean {
   return gemini4IdOf(modelId) !== null;
 }
 
-/** A Gemini 4 id that is exactly a codename with or without its version (`gemini-4[.N]-`), or its `-preview` twin. */
+/**
+ * A Gemini 4 id that is exactly `gemini-4[.N]-<codename>`, or the versionless id `GEMINI_4_MODELS` lists for one of
+ * `names`, or its `-preview` twin.
+ */
 function codenameId(names: readonly string[]): RegExp {
-  return new RegExp(`^gemini-(?:4(?:\\.\\d+)?-)?(?:${names.join('|')})(?:-preview)?$`, 'i');
+  const bare = VERSIONLESS_MODELS.filter((m) => names.includes(m.codename)).map((m) =>
+    m.id.replaceAll('.', '\\.'),
+  );
+  const forms = [`gemini-4(?:\\.\\d+)?-(?:${names.join('|')})`, ...bare];
+  return new RegExp(`^(?:${forms.join('|')})(?:-preview)?$`, 'i');
 }
 
 /** The listing rank a codename gives an id (0 for an id without one): a later codename ranks higher. */

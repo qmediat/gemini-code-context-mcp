@@ -4,6 +4,7 @@ import {
   type PricingEntry,
   estimateCostUsd,
   estimatePreCallCostUsd,
+  estimateReservationUsd,
   isPricedId,
   microsToDollars,
   pricedRow,
@@ -134,6 +135,17 @@ describe('cost estimator', () => {
       // 3,095 + 1,000 cached = 4,095 input tokens, below the size that writes: 3,095 x 3 + 1,000 x 0.15 per 1M.
       expect(settled('gemini-4-neon', after, 3_095)).toBeCloseTo(0.009435, 12);
       expect(settled('gemini-3.1-pro-preview', after, 1_000_000)).toBeCloseTo(4 + 0.0004, 9);
+      // A reservation's input is an estimate the real prompt can exceed: it reserves the written rate at any size.
+      const reserve = {
+        model: 'gemini-helium',
+        cachedInputTokens: 0,
+        outputTokens: 0,
+        at: new Date(after),
+      };
+      expect(estimateReservationUsd({ ...reserve, uncachedInputTokens: 4_000 }, 0)).toBeCloseTo(
+        0.0075,
+        12,
+      );
     });
 
     it('an estimate without `at` prices at the current date', () => {

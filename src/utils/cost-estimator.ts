@@ -394,15 +394,19 @@ function tierFactor(tier: 'standard' | 'flex' | undefined): number {
 
 /** Estimated cost in USD (float). Multiply by 1e6 for micros before storing. */
 export function estimateCostUsd(input: CostInputs): number {
-  return costFor(input, { at: input.at ?? new Date(), onward: false });
+  return costFor(input, { at: input.at ?? new Date(), onward: false }, 'reported');
 }
 
-function costFor(input: CostInputs, moment: PriceMoment): number {
+/** Where a cost's input count comes from: the usage a settled call reported, or a reservation's estimate. */
+type InputCount = 'reported' | 'estimated';
+
+function costFor(input: CostInputs, moment: PriceMoment, count: InputCount): number {
   const p = pricingFor(input.model, moment);
   // The rule's size is per request: a call's summed input reaches it whenever one of its requests does (and may when
-  // none does), so the written rate is never missed.
+  // none does), so the written rate is never missed. An estimate can read under the size the real prompt reaches: a
+  // reservation bills the written rate whatever its size.
   const inputTokens = input.uncachedInputTokens + input.cachedInputTokens;
-  const writes = inputTokens >= GEMINI_4_CACHE_WRITES.minInputTokens;
+  const writes = count === 'estimated' || inputTokens >= GEMINI_4_CACHE_WRITES.minInputTokens;
   const uncachedRate = writes ? p.writtenInputPerMillion : p.inputPerMillion;
   const uncached = (input.uncachedInputTokens / 1_000_000) * uncachedRate;
   const cached = (input.cachedInputTokens / 1_000_000) * p.cachedInputPerMillion;
@@ -423,11 +427,11 @@ function costFor(input: CostInputs, moment: PriceMoment): number {
  */
 export function estimateReservationUsd(input: CostInputs, coverMs: number | null): number {
   const start = input.at ?? new Date();
-  if (coverMs === null) return costFor(input, { at: start, onward: true });
+  if (coverMs === null) return costFor(input, { at: start, onward: true }, 'estimated');
   const end = new Date(start.getTime() + coverMs);
   return Math.max(
-    costFor(input, { at: start, onward: false }),
-    costFor(input, { at: end, onward: false }),
+    costFor(input, { at: start, onward: false }, 'estimated'),
+    costFor(input, { at: end, onward: false }, 'estimated'),
   );
 }
 

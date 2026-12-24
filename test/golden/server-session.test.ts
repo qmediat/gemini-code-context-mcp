@@ -4,7 +4,8 @@
  * `runServer()` starts as `npx @qmediat.io/gemini-code-context-mcp` starts it (configuration from the environment, the
  * manifest database, the TTL watcher, the throttle, every tool registered); only its stdio transport is swapped for an
  * in-memory pair, so an MCP client in this process drives it. Gemini is the stand-in of `gemini-replay.ts`, answering
- * from traffic recorded once against the real API. The session: list the tools, `status`, `ask` (implicit caching),
+ * from traffic recorded once against the real API; its model listing carries six ids added by hand, the listing's recorded
+ * cases (their `description` says so). The session: list the tools, `status`, `ask` (implicit caching),
  * `code`, `ask` twice on gemini-3.8-flash with an explicit Context Cache (built, then reused; the Gemini 4 models take none), `ask_agentic` (asked for the stand-in
  * secret), `reindex`, `status`, `clear`, `status` — on a workspace of seven of this repository's own source files.
  *
