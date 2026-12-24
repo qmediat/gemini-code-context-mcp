@@ -68,23 +68,86 @@ interface CategoryRule {
   readonly costTier: CapabilityFlags['costTier'];
 }
 
-/**
- * The Gemini 4 codenames in the order Google shipped them (argon 2026-10-13, carbon 2026-11-10, hydrogen 2026-11-12,
- * neon 2026-11-18). Among ids of the same version the LATER codename ranks first in the listing — an alias
- * (`latest-pro`) resolves to it — by this declared order, never by the alphabet. A new codename is added here and
- * to one tier rule of `CATEGORY_RULES`; the tool descriptions that name the Gemini 4 models read this list.
- */
-export const GEMINI_4_CODENAMES: readonly string[] = ['argon', 'carbon', 'hydrogen', 'neon'];
+/** A Gemini 4 model: its codename and the id Google serves it under. */
+export interface Gemini4Model {
+  readonly codename: string;
+  /** `gemini-4-<codename>`, or the codename alone (`gemini-helium`: Google's id carries no version). */
+  readonly id: string;
+}
 
-/** A Gemini 4 id that is exactly `gemini-4[.N]-<codename>` or its `-preview` twin. */
+/**
+ * The Gemini 4 models in the order Google shipped them (argon 2026-10-13, carbon 2026-11-10, hydrogen 2026-11-12,
+ * neon 2026-11-18; helium on the pricing page read 2026-12-24). Among ids of the same version the LATER codename
+ * ranks first in the listing — an alias (`latest-pro`) resolves to it — by this declared order, never by the
+ * alphabet. A new model is added here and its codename to one tier rule of `CATEGORY_RULES`; the tool descriptions
+ * that name the Gemini 4 models read this list.
+ */
+export const GEMINI_4_MODELS: readonly Gemini4Model[] = [
+  { codename: 'argon', id: 'gemini-4-argon' },
+  { codename: 'carbon', id: 'gemini-4-carbon' },
+  { codename: 'hydrogen', id: 'gemini-4-hydrogen' },
+  { codename: 'neon', id: 'gemini-4-neon' },
+  { codename: 'helium', id: 'gemini-helium' },
+];
+
+/** The Gemini 4 codenames, in the order of `GEMINI_4_MODELS`. */
+export const GEMINI_4_CODENAMES: readonly string[] = GEMINI_4_MODELS.map((m) => m.codename);
+
+/** `gemini-4[.N]-<word>…`: a Gemini 4 id with its version. */
+const VERSIONED_GEMINI_4 = /^gemini-(4(?:\.\d+)?)-([a-z]*)/i;
+
+/** The Gemini 4 models whose id carries no version (`gemini-helium`): only the ids `GEMINI_4_MODELS` lists. */
+const VERSIONLESS_MODELS: readonly Gemini4Model[] = GEMINI_4_MODELS.filter(
+  (m) => !VERSIONED_GEMINI_4.test(m.id),
+);
+
+/** The versionless model `modelId` is — its id exactly, or its `-preview` twin — or `undefined`. */
+function versionlessModelOf(modelId: string): Gemini4Model | undefined {
+  const base = modelId.replace(/-preview$/i, '').toLowerCase();
+  return VERSIONLESS_MODELS.find((m) => m.id === base);
+}
+
+/** What a Gemini 4 id says of itself. */
+export interface Gemini4Id {
+  /** `4`, `4.1`, …; `4` for a codename's id without a version. */
+  readonly version: string;
+  /** The word after the version, lower-cased (`argon`, or `flash` for a codename-less id); `''` when none. */
+  readonly codename: string;
+}
+
+/**
+ * The one test of "is this a Gemini 4 model": `gemini-4[.N]-…`, or a versionless id `GEMINI_4_MODELS` lists
+ * (`gemini-helium`) or its `-preview` twin; `null` for any other id (`gemini-neon` included).
+ */
+export function gemini4IdOf(modelId: string): Gemini4Id | null {
+  const versioned = VERSIONED_GEMINI_4.exec(modelId);
+  if (versioned)
+    return { version: versioned[1] ?? '4', codename: (versioned[2] ?? '').toLowerCase() };
+  const bare = versionlessModelOf(modelId);
+  return bare ? { version: '4', codename: bare.codename } : null;
+}
+
+/** True for a Gemini 4 model id (`gemini4IdOf`). */
+export function isGemini4Id(modelId: string): boolean {
+  return gemini4IdOf(modelId) !== null;
+}
+
+/**
+ * A Gemini 4 id that is exactly `gemini-4[.N]-<codename>`, or the versionless id `GEMINI_4_MODELS` lists for one of
+ * `names`, or its `-preview` twin.
+ */
 function codenameId(names: readonly string[]): RegExp {
-  return new RegExp(`^gemini-4(?:\\.\\d+)?-(?:${names.join('|')})(?:-preview)?$`, 'i');
+  const bare = VERSIONLESS_MODELS.filter((m) => names.includes(m.codename)).map((m) =>
+    m.id.replaceAll('.', '\\.'),
+  );
+  const forms = [`gemini-4(?:\\.\\d+)?-(?:${names.join('|')})`, ...bare];
+  return new RegExp(`^(?:${forms.join('|')})(?:-preview)?$`, 'i');
 }
 
 /** The listing rank a codename gives an id (0 for an id without one): a later codename ranks higher. */
 export function codenameRank(modelId: string): number {
-  const found = /^gemini-4(?:\.\d+)?-([a-z]+)/i.exec(modelId);
-  return found ? GEMINI_4_CODENAMES.indexOf((found[1] ?? '').toLowerCase()) + 1 : 0;
+  const id = gemini4IdOf(modelId);
+  return id ? GEMINI_4_CODENAMES.indexOf(id.codename) + 1 : 0;
 }
 
 const CATEGORY_RULES: readonly CategoryRule[] = [
@@ -159,9 +222,9 @@ const CATEGORY_RULES: readonly CategoryRule[] = [
   { pattern: /^gemini-.*-flash/i, category: 'text-fast', costTier: 'standard' },
   { pattern: /-flash(?:-|$)/i, category: 'text-fast', costTier: 'standard' },
   // Gemini 4 models ship under a codename with no pro/flash token
-  // (`gemini-4-argon`, a later `gemini-4.1-argon`). Argon, Carbon and Neon are the
-  // reasoning tier: thinking, 3 to 4 / 15 to 20 USD per 1M tokens — premium. Hydrogen is
-  // the fast tier (Google's successor of 3.8 Flash, 1.5 / 7.5 USD) — standard.
+  // (`gemini-4-argon`, a later `gemini-4.1-argon`, `gemini-helium` without a version). Argon, Carbon and Neon are the
+  // reasoning tier: thinking, 3 to 4 / 15 to 20 USD per 1M tokens — premium. Hydrogen and Helium are
+  // the fast tier (Hydrogen: Google's successor of 3.8 Flash; both 1.5 / 7.5 USD) — standard.
   // Placed after every specialisation and after the lite / flash rules, so an
   // `-image` / `-tts` / `-live` variant keeps its specialised category and a
   // `-<codename>-lite` / `-<codename>-flash` variant its tier: the more
@@ -173,7 +236,7 @@ const CATEGORY_RULES: readonly CategoryRule[] = [
     category: 'text-reasoning',
     costTier: 'premium',
   },
-  { pattern: codenameId(['hydrogen']), category: 'text-fast', costTier: 'standard' },
+  { pattern: codenameId(['hydrogen', 'helium']), category: 'text-fast', costTier: 'standard' },
   // Pro (reasoning / premium tier). Only reaches here if no specialisation
   // above claimed the model. The `^gemini-pro` rule previously at the end
   // of this list was unreachable because `/-pro(?:-|$)/i` already matches

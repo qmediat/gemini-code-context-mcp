@@ -14,6 +14,7 @@ import {
   categorizeModel,
   codenameRank,
   costTierOf,
+  gemini4IdOf,
 } from './model-taxonomy.js';
 
 /**
@@ -55,7 +56,10 @@ interface RankKey {
   readonly rolling: number;
   /** The id without a trailing `-preview`: a GA model and its preview twin share it. */
   readonly base: string;
-  /** The id's version (`gemini-4.1-argon` → `4.1`): compared before a codename, so 4.1 Argon is above 4 Carbon. */
+  /**
+   * The id's version (`gemini-4.1-argon` → `4.1`; a Gemini 4 codename without one, `gemini-helium` → `4`): compared
+   * before a codename, so 4.1 Argon is above 4 Carbon.
+   */
   readonly version: string;
   /** The declared rank of a Gemini 4 codename (0 without one): the later codename first, never the alphabet. */
   readonly codename: number;
@@ -69,30 +73,35 @@ function rankKey(id: string): RankKey {
     tier: TIER_RANK[costTierOf(id)],
     rolling: Number(isRollingAlias(id)),
     base,
-    version: /^gemini-(\d+(?:\.\d+)?)-/i.exec(base)?.[1] ?? '',
+    version: gemini4IdOf(base)?.version ?? /^gemini-(\d+(?:\.\d+)?)-/i.exec(base)?.[1] ?? '',
     codename: codenameRank(base),
     preview: Number(base !== id),
   };
 }
 
+/** Versions descending, numeric segments as numbers (`3.10` above `3.9`); an id without one after every id with one. */
+function byVersionDesc(a: string, b: string): number {
+  if (a === b) return 0;
+  if (a === '') return 1;
+  if (b === '') return -1;
+  return b.localeCompare(a, undefined, { numeric: true });
+}
+
 /**
- * Listing order: the taxonomy's category (the text tiers first, so the `status`
- * listing leads with what `ask` / `code` can use), its cost tier (premium →
- * standard → budget → unknown), versioned ids before rolling aliases, the base id
- * descending with numeric segments compared as numbers (`3.10` above `3.9`), and a
- * GA id before its `-preview` twin. Category and tier come from the taxonomy, not
- * from a `pro` / `flash` substring, so a codename family (`gemini-4-argon`) ranks
- * with its tier.
+ * Listing order, a total order (the same answer in every input order): the taxonomy's category (the text tiers first,
+ * so the `status` listing leads with what `ask` / `code` can use), its cost tier (premium → standard → budget →
+ * unknown), versioned ids before rolling aliases, the version descending, a Gemini 4 codename's declared rank (the
+ * later first), the base id descending with numeric segments compared as numbers, and a GA id before its `-preview`
+ * twin. Category and tier come from the taxonomy, not from a `pro` / `flash` substring, so a codename family
+ * (`gemini-4-argon`) ranks with its tier.
  */
 function compareListing(ka: RankKey, kb: RankKey): number {
   if (ka.category !== kb.category) return ka.category - kb.category;
   if (ka.tier !== kb.tier) return ka.tier - kb.tier;
   if (ka.rolling !== kb.rolling) return ka.rolling - kb.rolling;
-  if (ka.codename !== 0 && kb.codename !== 0) {
-    const byVersion = kb.version.localeCompare(ka.version, undefined, { numeric: true });
-    if (byVersion !== 0) return byVersion;
-    if (ka.codename !== kb.codename) return kb.codename - ka.codename;
-  }
+  const byVersion = byVersionDesc(ka.version, kb.version);
+  if (byVersion !== 0) return byVersion;
+  if (ka.codename !== kb.codename) return kb.codename - ka.codename;
   const byBase = kb.base.localeCompare(ka.base, undefined, { numeric: true });
   if (byBase !== 0) return byBase;
   return ka.preview - kb.preview;

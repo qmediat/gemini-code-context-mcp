@@ -6,6 +6,28 @@ Entries marked **WATCH** are not actively painful today but would become so unde
 
 ---
 
+## Gemini 4 cache writes: the written tokens are an upper bound **WATCH**
+
+**Source:** Google's caching page (aistudio.google.com/docs/caching), "Upcoming Gemini 4 caching and pricing changes",
+read 2026-12-24.
+
+**Status:** Open; bounded on the high side.
+
+**What is the issue?** From 2027-01-12 every Gemini 4 model writes the eligible context of a request of at least 4,096
+input tokens to its implicit cache, billed at 1.25 × the input rate, and "every request recomputes at least a trailing
+2,050-token window at standard input rates". The API reports the total input and the cached tokens only — no count of
+written tokens. The estimator bills every uncached input token of such a request as written: up to 2,050 tokens per
+request at 1.25 × instead of 1 ×, and the 4,096-token size is checked on a call's summed input, so a long decode whose
+requests are each below it is billed as written too. Google gives no time zone for the date; the estimator takes 00:00
+UTC, never later than US time. A request can opt out of writes (`cache_control={"mode": "off"}`); this server does
+not send it.
+
+**What to do meanwhile:** nothing; a budget stays an upper bound. Read the real charge on Google's billing page.
+
+**When to revisit:** the API reports written tokens, or Google names the time zone of the change.
+
+---
+
 ## Gemini 4 Neon at `XHIGH`: a long decode's continuation request ended with `terminated` **WATCH**
 
 **Source:** 2026-12-08 measurement, two `ask` calls on `gemini-4-neon` with `thinkingLevel: 'XHIGH'` and

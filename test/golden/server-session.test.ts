@@ -4,7 +4,8 @@
  * `runServer()` starts as `npx @qmediat.io/gemini-code-context-mcp` starts it (configuration from the environment, the
  * manifest database, the TTL watcher, the throttle, every tool registered); only its stdio transport is swapped for an
  * in-memory pair, so an MCP client in this process drives it. Gemini is the stand-in of `gemini-replay.ts`, answering
- * from traffic recorded once against the real API. The session: list the tools, `status`, `ask` (implicit caching),
+ * from traffic recorded once against the real API; its model listing carries six ids added by hand, the listing's recorded
+ * cases (their `description` says so). The session: list the tools, `status`, `ask` (implicit caching),
  * `code`, `ask` twice on gemini-3.8-flash with an explicit Context Cache (built, then reused; the Gemini 4 models take none), `ask_agentic` (asked for the stand-in
  * secret), `reindex`, `status`, `clear`, `status` — on a workspace of seven of this repository's own source files.
  *
@@ -38,7 +39,18 @@ vi.mock('@modelcontextprotocol/sdk/server/stdio.js', async () => {
 });
 
 const CASE_DIR = join(dirname(fileURLToPath(import.meta.url)), 'server-session');
+const TRAFFIC_PATH = join(CASE_DIR, 'gemini-traffic.json');
 const RECORD = process.env.GOLDEN_RECORD === '1';
+
+/**
+ * The clock of a replay: it starts at 00:00 UTC of the day the traffic was recorded and runs in real time, whatever
+ * the host's clock says, so every call is priced and booked at the rates of that day. A recording runs on the real one.
+ */
+function pinClockToRecording(): void {
+  const { recordedOn } = JSON.parse(readFileSync(TRAFFIC_PATH, 'utf8')) as { recordedOn: string };
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+  vi.setSystemTime(new Date(`${recordedOn}T00:00:00Z`));
+}
 /** Strings longer than this are shown as their first characters and a fingerprint. */
 const SHOWN_CHARS = 160;
 
@@ -250,8 +262,9 @@ describe('golden: one server session on recorded Gemini traffic', () => {
     async () => {
       const root = realpathSync(mkdtempSync(join(tmpdir(), 'gcctx-golden-')));
       const workspace = materialiseWorkspace(root);
+      if (!RECORD) pinClockToRecording();
       const gemini = await startGeminiStandIn({
-        trafficPath: join(CASE_DIR, 'gemini-traffic.json'),
+        trafficPath: TRAFFIC_PATH,
         record: RECORD,
         describe: describeRequest,
       });
@@ -265,6 +278,7 @@ describe('golden: one server session on recorded Gemini traffic', () => {
         }
       } finally {
         await gemini.close();
+        vi.useRealTimers();
       }
     },
     RECORD ? 1_800_000 : 60_000,
