@@ -21,6 +21,7 @@ import { askTool } from '../../src/tools/ask.tool.js';
 import type { ToolContext } from '../../src/tools/registry.js';
 import { GEMINI_3_PRO, GEMINI_4_HYDROGEN } from '../helpers/models.js';
 import { chunkedStream, midStreamFailure, singleChunkStream } from '../helpers/stream-mock.js';
+import { stubManifest, stubTtlWatcher } from '../helpers/tool-context.js';
 import { ONE_FILE_SCAN, oneFileScan } from '../helpers/workspace.js';
 
 const mocks = vi.hoisted(() => ({
@@ -67,15 +68,8 @@ function buildCtx(): {
       workspaceGuardRatio: 0.9,
     } as ToolContext['config'],
     client: { models: { generateContentStream } } as unknown as ToolContext['client'],
-    manifest: {
-      reserveBudget: vi.fn().mockReturnValue({ id: 1 }),
-      finalizeBudgetReservation: vi.fn(),
-      cancelBudgetReservation: vi.fn(),
-      insertUsageMetric: vi.fn(),
-      // v1.13.0: ask/code now read manifest.getFiles to seed the scan memo.
-      getFiles: vi.fn(() => []),
-    } as unknown as ToolContext['manifest'],
-    ttlWatcher: { markHot: vi.fn(), keepAlive: vi.fn() } as unknown as ToolContext['ttlWatcher'],
+    manifest: stubManifest(),
+    ttlWatcher: stubTtlWatcher(),
     progressToken: undefined,
     throttle: {
       reserve: () => ({ delayMs: 0, releaseId: 1 }),

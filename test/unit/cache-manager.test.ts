@@ -156,6 +156,56 @@ describe('prepareContext', () => {
     });
   }
 
+  /** An implicit-mode call on a workspace of one 10 000-byte file: `allowCaching` is on, the mode alone forces inline. */
+  function prepareImplicit(client: GoogleGenAI): Promise<PreparedContext> {
+    return prepareContext({
+      client,
+      manifest: db,
+      scan: mkScan([{ relpath: 'big.ts', size: 10_000, content: 'X'.repeat(10_000) }]),
+      model: mkModel(),
+      systemPromptHash: 'sph-1',
+      ttlSeconds: 3600,
+      emitter: mkEmitter(),
+      allowCaching: true,
+      cachingMode: 'implicit',
+    });
+  }
+
+  /** A workspace row of an earlier call, with no cache. */
+  function seedPrevWorkspace(now: number): void {
+    db.upsertWorkspace({
+      workspaceRoot,
+      filesHash: 'fh-prev',
+      model: 'gemini-3-pro-preview',
+      systemPromptHash: 'sph-prev',
+      cacheId: null,
+      cacheExpiresAt: null,
+      fileIds: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  /** A file row an explicit run uploaded a minute before `now`, living 47 hours. */
+  function seedUploadedFile(
+    now: number,
+    relpath: string,
+    contentHash: string,
+    fileId: string,
+    size: number,
+  ): void {
+    db.upsertFile({
+      workspaceRoot,
+      relpath,
+      contentHash,
+      fileId,
+      uploadedAt: now - 60_000,
+      expiresAt: now + 47 * 3600 * 1000,
+      mtimeMs: 1700000000000,
+      size,
+    });
+  }
+
   /** Runs `act` with `logger.warn` captured: its result and the warnings it logged. */
   async function withWarnings<T>(act: () => Promise<T>): Promise<{ value: T; warnings: string[] }> {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
@@ -170,18 +220,7 @@ describe('prepareContext', () => {
   it('v1.13.0 cachingMode="implicit": skips caches.create, returns inline contents (rely on Gemini auto-cache)', async () => {
     const client = mkClient({});
 
-    const result = await prepareContext({
-      client,
-      manifest: db,
-      // Big enough to trip the explicit-cache path under default behaviour.
-      scan: mkScan([{ relpath: 'big.ts', size: 10_000, content: 'X'.repeat(10_000) }]),
-      model: mkModel(),
-      systemPromptHash: 'sph-1',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true, // would normally cache; mode override forces inline
-      cachingMode: 'implicit',
-    });
+    const result = await prepareImplicit(client);
 
     expect(result.inlineOnly).toBe(true);
     expect(result.cacheId).toBeNull();
@@ -224,42 +263,13 @@ describe('prepareContext', () => {
     // findFileRowByHash(ws, 'h-big.ts', now) hand back the stale fileId and
     // route NEW content through the OLD upload (silent context corruption).
     const now = Date.now();
-    db.upsertWorkspace({
-      workspaceRoot,
-      filesHash: 'fh-prev',
-      model: 'gemini-3-pro-preview',
-      systemPromptHash: 'sph-prev',
-      cacheId: null,
-      cacheExpiresAt: null,
-      fileIds: [],
-      createdAt: now,
-      updatedAt: now,
-    });
-    db.upsertFile({
-      workspaceRoot,
-      relpath: 'big.ts',
-      contentHash: 'h-big.ts-OLD',
-      fileId: 'files/abc123',
-      uploadedAt: now - 60_000,
-      expiresAt: now + 47 * 3600 * 1000,
-      mtimeMs: 1700000000000,
-      size: 9000,
-    });
+    seedPrevWorkspace(now);
+    seedUploadedFile(now, 'big.ts', 'h-big.ts-OLD', 'files/abc123', 9000);
 
     const client = mkClient({});
-    await prepareContext({
-      client,
-      manifest: db,
-      // mkScan generates contentHash = `h-${relpath}` = 'h-big.ts' — a HASH
-      // CHANGE from the seeded 'h-big.ts-OLD'.
-      scan: mkScan([{ relpath: 'big.ts', size: 10_000, content: 'X'.repeat(10_000) }]),
-      model: mkModel(),
-      systemPromptHash: 'sph-1',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true,
-      cachingMode: 'implicit',
-    });
+    // mkScan generates contentHash = `h-${relpath}` = 'h-big.ts' — a HASH
+    // CHANGE from the seeded 'h-big.ts-OLD'.
+    await prepareImplicit(client);
 
     const fileRows = db.getFiles(workspaceRoot);
     // CONTENT-HASH CHANGED → upload metadata cleared.
@@ -279,41 +289,12 @@ describe('prepareContext', () => {
     //   3. refreshFileFingerprints sees same hash; preserves fileId so a
     //      future switch BACK to explicit can hit Files-API dedup.
     const now = Date.now();
-    db.upsertWorkspace({
-      workspaceRoot,
-      filesHash: 'fh-prev',
-      model: 'gemini-3-pro-preview',
-      systemPromptHash: 'sph-prev',
-      cacheId: null,
-      cacheExpiresAt: null,
-      fileIds: [],
-      createdAt: now,
-      updatedAt: now,
-    });
-    db.upsertFile({
-      workspaceRoot,
-      relpath: 'big.ts',
-      // SAME hash that mkScan will produce — content is stable across the mode flip.
-      contentHash: 'h-big.ts',
-      fileId: 'files/abc123',
-      uploadedAt: now - 60_000,
-      expiresAt: now + 47 * 3600 * 1000,
-      mtimeMs: 1700000000000,
-      size: 9000,
-    });
+    seedPrevWorkspace(now);
+    // SAME hash that mkScan will produce — content is stable across the mode flip.
+    seedUploadedFile(now, 'big.ts', 'h-big.ts', 'files/abc123', 9000);
 
     const client = mkClient({});
-    await prepareContext({
-      client,
-      manifest: db,
-      scan: mkScan([{ relpath: 'big.ts', size: 10_000, content: 'X'.repeat(10_000) }]),
-      model: mkModel(),
-      systemPromptHash: 'sph-1',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true,
-      cachingMode: 'implicit',
-    });
+    await prepareImplicit(client);
 
     const fileRows = db.getFiles(workspaceRoot);
     // CONTENT-HASH UNCHANGED → upload metadata preserved (the reuse path).
@@ -336,42 +317,13 @@ describe('prepareContext', () => {
     // Post-fix: the stale fileId is nulled when content_hash changes, so
     // the dedup query (which filters file_id IS NOT NULL) returns null.
     const now = Date.now();
-    db.upsertWorkspace({
-      workspaceRoot,
-      filesHash: 'fh-prev',
-      model: 'gemini-3-pro-preview',
-      systemPromptHash: 'sph-prev',
-      cacheId: null,
-      cacheExpiresAt: null,
-      fileIds: [],
-      createdAt: now,
-      updatedAt: now,
-    });
+    seedPrevWorkspace(now);
     // Step 1: pretend an explicit run uploaded big.ts with OLD content.
-    db.upsertFile({
-      workspaceRoot,
-      relpath: 'big.ts',
-      contentHash: 'h-OLD',
-      fileId: 'files/poisoned',
-      uploadedAt: now - 60_000,
-      expiresAt: now + 47 * 3600 * 1000,
-      mtimeMs: 1700000000000,
-      size: 9000,
-    });
+    seedUploadedFile(now, 'big.ts', 'h-OLD', 'files/poisoned', 9000);
 
     // Step 2: user edits big.ts (new hash) and runs implicit. Memo seed fires.
     const client = mkClient({});
-    await prepareContext({
-      client,
-      manifest: db,
-      scan: mkScan([{ relpath: 'big.ts', size: 10_000, content: 'X'.repeat(10_000) }]),
-      model: mkModel(),
-      systemPromptHash: 'sph-1',
-      ttlSeconds: 3600,
-      emitter: mkEmitter(),
-      allowCaching: true,
-      cachingMode: 'implicit',
-    });
+    await prepareImplicit(client);
 
     // Step 3: dedup query for the NEW content hash MUST NOT return the
     // stale fileId. Pre-fix: returns row with fileId='files/poisoned'.
@@ -396,28 +348,9 @@ describe('prepareContext', () => {
     // so even though the row matches H_BAR by content_hash, the dedup query's
     // `file_id IS NOT NULL` filter excludes it.
     const now = Date.now();
-    db.upsertWorkspace({
-      workspaceRoot,
-      filesHash: 'fh-prev',
-      model: 'gemini-3-pro-preview',
-      systemPromptHash: 'sph-prev',
-      cacheId: null,
-      cacheExpiresAt: null,
-      fileIds: [],
-      createdAt: now,
-      updatedAt: now,
-    });
+    seedPrevWorkspace(now);
     // Step 1: explicit upload — file1.ts at hash H_FOO with fileId='files/foo'.
-    db.upsertFile({
-      workspaceRoot,
-      relpath: 'file1.ts',
-      contentHash: 'H_FOO',
-      fileId: 'files/foo',
-      uploadedAt: now - 60_000,
-      expiresAt: now + 47 * 3600 * 1000,
-      mtimeMs: 1700000000000,
-      size: 200,
-    });
+    seedUploadedFile(now, 'file1.ts', 'H_FOO', 'files/foo', 200);
 
     // Step 2-3: user edits file1.ts → H_BAR; implicit run fires
     // refreshFileFingerprints. Use the public method directly (avoid the

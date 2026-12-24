@@ -1,16 +1,15 @@
 {
-  "duplicatedLines": 1048,
+  "duplicatedLines": 805,
   "files": {
-    "test/unit/agentic-tools.test.ts": 22,
     "test/unit/ask-agentic.test.ts": 236,
     "test/unit/ask-attachments.test.ts": 65,
-    "test/unit/ask-streaming-integration.test.ts": 31,
-    "test/unit/ask-throttle-integration.test.ts": 90,
-    "test/unit/ask-timeout-integration.test.ts": 91,
-    "test/unit/cache-manager.test.ts": 243,
-    "test/unit/code-throttle-integration.test.ts": 86,
+    "test/unit/ask-streaming-integration.test.ts": 30,
+    "test/unit/ask-throttle-integration.test.ts": 71,
+    "test/unit/ask-timeout-integration.test.ts": 87,
+    "test/unit/cache-manager.test.ts": 59,
+    "test/unit/code-throttle-integration.test.ts": 76,
     "test/unit/manifest-db.test.ts": 54,
-    "test/unit/preflight-guard.test.ts": 35,
+    "test/unit/preflight-guard.test.ts": 32,
     "test/unit/service-tier.test.ts": 65,
     "test/unit/ttl-watcher.test.ts": 30
   }

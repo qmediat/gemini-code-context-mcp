@@ -25,6 +25,7 @@ import type { TpmReservation, TpmThrottle } from '../../src/tools/shared/throttl
 import { expectAnswerDespiteUnwrittenUsageRow } from '../helpers/answer-booking.js';
 import { GEMINI_3_PRO } from '../helpers/models.js';
 import { forwardingStream } from '../helpers/stream-mock.js';
+import { stubManifest, stubTtlWatcher } from '../helpers/tool-context.js';
 import { INLINE_CONTEXT, ONE_FILE_SCAN } from '../helpers/workspace.js';
 
 // Hoisted mock state — must be declared before `vi.mock` calls so the mock
@@ -132,19 +133,23 @@ function buildCtx(opts: BuildCtxOptions = {}): {
     client: {
       models: { generateContent, generateContentStream },
     } as unknown as ToolContext['client'],
-    manifest: {
-      reserveBudget: vi.fn().mockReturnValue({ id: 1 }),
-      finalizeBudgetReservation: vi.fn(),
-      cancelBudgetReservation: vi.fn(),
-      insertUsageMetric: vi.fn(),
-      getFiles: vi.fn(() => []),
-    } as unknown as ToolContext['manifest'],
-    ttlWatcher: { markHot: vi.fn(), keepAlive: vi.fn() } as unknown as ToolContext['ttlWatcher'],
+    manifest: stubManifest(),
+    ttlWatcher: stubTtlWatcher(),
     progressToken: undefined,
     throttle: throttleSpy,
   };
 
   return { ctx, throttleSpy, generateContent };
+}
+
+async function expectCancelledWithoutHint(rejection: unknown): Promise<void> {
+  const generateContent = vi.fn().mockRejectedValue(rejection);
+  const { ctx, throttleSpy } = buildCtx({ generateContent });
+
+  await askTool.execute({ prompt: 'q' }, ctx);
+
+  expect(methodSequence(throttleSpy)).toEqual(['reserve', 'cancel']);
+  expect(throttleSpy.calls.find((c) => c.method === 'recordRetryHint')).toBeUndefined();
 }
 
 function methodSequence(spy: ThrottleSpy): string[] {
@@ -199,15 +204,9 @@ describe('ask.tool.ts throttle call sequence (T22b regression)', () => {
     // gate → poison). Round-2 GPT + Grok flagged it CRITICAL. Tightened
     // gate requires the ApiError prototype — substring alone no longer
     // opens. This test locks in the tighter contract.
-    const generateContent = vi
-      .fn()
-      .mockRejectedValue(new Error('429 RESOURCE_EXHAUSTED {"retryInfo":{"retryDelay":"7s"}}'));
-    const { ctx, throttleSpy } = buildCtx({ generateContent });
-
-    await askTool.execute({ prompt: 'q' }, ctx);
-
-    expect(methodSequence(throttleSpy)).toEqual(['reserve', 'cancel']);
-    expect(throttleSpy.calls.find((c) => c.method === 'recordRetryHint')).toBeUndefined();
+    await expectCancelledWithoutHint(
+      new Error('429 RESOURCE_EXHAUSTED {"retryInfo":{"retryDelay":"7s"}}'),
+    );
   });
 
   it('non-429 error with decoy retryDelay + RESOURCE_EXHAUSTED: NO hint (full poisoning guard)', async () => {
@@ -217,19 +216,11 @@ describe('ask.tool.ts throttle call sequence (T22b regression)', () => {
     // this would have seeded a 60 s hint (GPT/Grok CRITICAL bypass).
     // Tightened gate rejects non-ApiError errors regardless of message
     // content. Matches the attack model flagged in round-2 review.
-    const generateContent = vi
-      .fn()
-      .mockRejectedValue(
-        new Error(
-          'Safety filter blocked: RESOURCE_EXHAUSTED detected in prompt {"retryDelay":"60s"}',
-        ),
-      );
-    const { ctx, throttleSpy } = buildCtx({ generateContent });
-
-    await askTool.execute({ prompt: 'q' }, ctx);
-
-    expect(methodSequence(throttleSpy)).toEqual(['reserve', 'cancel']);
-    expect(throttleSpy.calls.find((c) => c.method === 'recordRetryHint')).toBeUndefined();
+    await expectCancelledWithoutHint(
+      new Error(
+        'Safety filter blocked: RESOURCE_EXHAUSTED detected in prompt {"retryDelay":"60s"}',
+      ),
+    );
   });
 
   it('ApiError with non-429 status + retryDelay body: NO hint (status-strict gate)', async () => {
@@ -243,13 +234,7 @@ describe('ask.tool.ts throttle call sequence (T22b regression)', () => {
       status: 500,
       message: '{"error":{"code":500,"details":[{"retryDelay":"15s"}]}}',
     });
-    const generateContent = vi.fn().mockRejectedValue(apiErr);
-    const { ctx, throttleSpy } = buildCtx({ generateContent });
-
-    await askTool.execute({ prompt: 'q' }, ctx);
-
-    expect(methodSequence(throttleSpy)).toEqual(['reserve', 'cancel']);
-    expect(throttleSpy.calls.find((c) => c.method === 'recordRetryHint')).toBeUndefined();
+    await expectCancelledWithoutHint(apiErr);
   });
 
   it('custom wrapper Error with status=429 but no ApiError prototype: NO hint', async () => {
@@ -258,12 +243,6 @@ describe('ask.tool.ts throttle call sequence (T22b regression)', () => {
     // Prevents Axios re-throws, logger wrappers, upstream HTTP 429s
     // from unrelated services from reaching the parser.
     const wrapped = Object.assign(new Error('{"retryDelay":"7s"}'), { status: 429 });
-    const generateContent = vi.fn().mockRejectedValue(wrapped);
-    const { ctx, throttleSpy } = buildCtx({ generateContent });
-
-    await askTool.execute({ prompt: 'q' }, ctx);
-
-    expect(methodSequence(throttleSpy)).toEqual(['reserve', 'cancel']);
-    expect(throttleSpy.calls.find((c) => c.method === 'recordRetryHint')).toBeUndefined();
+    await expectCancelledWithoutHint(wrapped);
   });
 });
